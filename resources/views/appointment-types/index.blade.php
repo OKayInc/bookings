@@ -33,6 +33,12 @@
             <td>
                 <div class="actions">
                     <a class="btn" href="{{ route('appointment-types.edit', $type) }}">Edit</a><a class="btn" href="{{ route('appointment-types.questionnaire.index', $type) }}">Questionnaire</a><a class="btn" href="{{ route('appointment-types.calendars.edit', $type) }}">Calendars</a>
+                    @can('manage', $type)
+                        <form method="post" action="{{ route('appointment-types.duplicate', $type) }}">
+                            @csrf
+                            <button class="btn" type="submit">Duplicate</button>
+                        </form>
+                    @endcan
                     @if($type->bookings_count === 0)
                         <form method="post" action="{{ route('appointment-types.destroy', $type) }}" onsubmit="return confirm('Permanently delete this appointment type? This cannot be undone.')">
                             @csrf @method('DELETE')
