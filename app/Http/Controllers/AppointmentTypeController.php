@@ -136,6 +136,23 @@ class AppointmentTypeController extends Controller
         return redirect()->route('appointment-types.index')->with('success', 'Appointment type created.');
     }
 
+    public function duplicate(
+        AppointmentType $appointmentType,
+        OrganizationContext $context,
+        \Illuminate\Http\Request $request,
+        \App\Domain\Appointments\AppointmentTypeDuplicationService $duplication,
+    ): RedirectResponse {
+        $this->ensureSameOrganization($appointmentType, $context);
+        $this->authorize('manage', $appointmentType);
+        $this->authorize('manageScheduling', $context->organization());
+
+        $copy = $duplication->duplicate($appointmentType, $request->user()->person);
+
+        return redirect()->route('appointment-types.edit', $copy)->with(
+            'success', 'Appointment type duplicated. Review the settings and activate the copy when ready.',
+        );
+    }
+
     public function edit(
         AppointmentType $appointmentType,
         OrganizationContext $context,
