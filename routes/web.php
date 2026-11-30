@@ -376,6 +376,8 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->name('appointment-types.invitations.store');
         Route::delete('/appointment-types/{appointmentType}/invitations/{invitation}', [AppointmentTypeInvitationController::class, 'destroy'])
             ->name('appointment-types.invitations.destroy');
+        Route::post('/appointment-types/{appointmentType}/duplicate', [AppointmentTypeController::class, 'duplicate'])
+            ->name('appointment-types.duplicate');
         Route::patch('/appointment-types/{appointmentType}/disable', [AppointmentTypeController::class, 'disable'])
             ->name('appointment-types.disable');
         Route::get('/appointment-types/{appointmentType}/calendars', [AppointmentTypeCalendarController::class, 'edit'])
