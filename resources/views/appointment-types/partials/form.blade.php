@@ -103,6 +103,29 @@
         <input id="is_online" type="checkbox" name="is_online" value="1" @checked((bool) old('is_online', $appointmentType?->is_online ?? false))>
         This is an online appointment
     </label>
+    @php
+        $onlineAppointment = (bool) old('is_online', $appointmentType?->is_online ?? false);
+        $selectedDefaultAddress = old('default_address_uuid', \App\Support\Uuid\UuidBinary::fromBytes($appointmentType?->default_address_id));
+    @endphp
+    <div class="field" id="default-address-field" style="display:{{ $onlineAppointment ? 'none' : 'block' }};margin-top:1rem">
+        <label for="default_address_uuid">Default address (optional)</label>
+        <select id="default_address_uuid" name="default_address_uuid" @disabled($onlineAppointment)>
+            <option value="" @selected(blank($selectedDefaultAddress))>No default address</option>
+            @foreach($organizationAddresses as $address)
+                <option value="{{ $address->uuid }}" @selected($selectedDefaultAddress === $address->uuid)>
+                    {{ $address->label }} — {{ $address->formatted_address }}
+                </option>
+            @endforeach
+        </select>
+        <div class="muted">Choose a verified address from this organization. This setting does not change existing booking locations.</div>
+        @can('update', $organization)
+            <div class="mt-1"><a href="{{ route('organizations.addresses.index', $organization) }}" target="_blank" rel="noopener">Manage organization addresses</a></div>
+        @endcan
+        @if($organizationAddresses->isEmpty())
+            <div class="muted">No organization addresses have been added yet.</div>
+        @endif
+        @error('default_address_uuid')<div class="text-danger">{{ $message }}</div>@enderror
+    </div>
     <div id="meeting-provider-fields" style="margin-top:1rem">
         @php
             $selectedMeetingProvider = old('meeting_provider', $appointmentType?->meeting_provider?->value ?? 'jitsi');
@@ -1001,6 +1024,7 @@
         setSectionState(passwordField, passwordProtected);
         setSectionState(capacityField, groupAttendance);
         setSectionState(meetingProviderFields, onlineAppointment);
+        setSectionState(document.getElementById('default-address-field'), !onlineAppointment);
         setSectionState(bookingSeasonFields, seasonalAppointment);
         setSectionState(fixedDuration, fixedDurationMode);
         setSectionState(variableDuration, !fixedDurationMode);

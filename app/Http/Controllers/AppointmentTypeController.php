@@ -42,6 +42,7 @@ use App\Support\Organizations\OrganizationContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class AppointmentTypeController extends Controller
@@ -393,7 +394,41 @@ class AppointmentTypeController extends Controller
             'seasonRecurrences' => SeasonRecurrence::cases(),
             'ticketSeatingSchemes' => TicketSeatingScheme::cases(),
             'organization' => $context->organization(),
+            'organizationAddresses' => $context->organization()->addresses()->get(),
         ];
+    }
+
+    /**
+     * Resolve the selected address within the active organization inside the
+     * create/update transaction. Older forms that omit the field preserve the
+     * existing offline setting; submitting an empty value explicitly clears it.
+     */
+    private function defaultAddressConfiguration(array $data, StoreAppointmentTypeRequest $request): array
+    {
+        if ($request->boolean('is_online')) {
+            return ['default_address_id' => null];
+        }
+
+        if (! array_key_exists('default_address_uuid', $data)) {
+            return [];
+        }
+
+        if ($data['default_address_uuid'] === null) {
+            return ['default_address_id' => null];
+        }
+
+        $address = app(OrganizationContext::class)->organization()->addresses()
+            ->whereUuid($data['default_address_uuid'])
+            ->lockForUpdate()
+            ->first();
+
+        if ($address === null) {
+            throw ValidationException::withMessages([
+                'default_address_uuid' => 'Select an address belonging to this organization.',
+            ]);
+        }
+
+        return ['default_address_id' => $address->getKey()];
     }
 
     private function configurationData(array $data, string $currency, StoreAppointmentTypeRequest $request, MoneyService $money): array
@@ -468,6 +503,7 @@ class AppointmentTypeController extends Controller
             'ticket_seat_optional' => $ticketSeatOptional,
             'ticket_seat_blocks' => $ticketSeatBlocks,
             'is_online' => $request->boolean('is_online'),
+            ...$this->defaultAddressConfiguration($data, $request),
             'meeting_provider' => $request->boolean('is_online') ? $data['meeting_provider'] : null,
             'capacity' => $data['attendance_mode'] === AttendanceMode::Single->value ? 1 : (int) $data['capacity'],
             'duration_mode' => $data['duration_mode'],

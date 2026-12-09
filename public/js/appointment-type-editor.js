@@ -69,7 +69,9 @@
             case 'Location':
                 return checked('#is_online')
                     ? `Online · ${selectedText('#meeting_provider') || 'meeting provider'}`
-                    : 'In person / physical location';
+                    : (value('#default_address_uuid')
+                        ? 'In person · ' + selectedText('#default_address_uuid')
+                        : 'In person / physical location');
             case 'Duration': {
                 const mode = value('#duration_mode');
                 if (mode === 'variable') {

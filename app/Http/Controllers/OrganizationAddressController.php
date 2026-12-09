@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Configuration\ConfigurationCache;
 use App\Domain\Organizations\OrganizationAddressAutocomplete;
 use App\Domain\Questionnaires\AddressValidationService;
 use App\Models\Organization;
@@ -150,6 +151,7 @@ class OrganizationAddressController extends Controller
     {
         $this->authorize('update', $organization);
         $this->address($organization, $address)->delete();
+        app(ConfigurationCache::class)->invalidateAfterCommit($organization->getKey());
 
         return redirect()->route('organizations.addresses.index', $organization)
             ->with('success', 'Address removed.');
