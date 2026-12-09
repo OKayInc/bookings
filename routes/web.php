@@ -258,8 +258,8 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::put('/organizations/{organization}', [OrganizationController::class, 'update'])->name('organizations.update');
     Route::prefix('/organizations/{organization}/addresses')->name('organizations.addresses.')->group(function (): void {
         Route::get('/', [OrganizationAddressController::class, 'index'])->name('index');
-        Route::post('/autocomplete', [OrganizationAddressController::class, 'autocomplete'])->middleware('throttle:60,1')->name('autocomplete');
-        Route::post('/verify', [OrganizationAddressController::class, 'verify'])->middleware('throttle:20,1')->block(15, 15)->name('verify');
+        Route::post('/autocomplete', [OrganizationAddressController::class, 'autocomplete'])->middleware('throttle:60,1,organization-address-autocomplete:')->name('autocomplete');
+        Route::post('/verify', [OrganizationAddressController::class, 'verify'])->middleware('throttle:20,1,organization-address-verify:')->block(15, 15)->name('verify');
         Route::post('/confirm', [OrganizationAddressController::class, 'confirm'])->block(15, 15)->name('confirm');
         Route::get('/{address}/edit', [OrganizationAddressController::class, 'edit'])->whereUuid('address')->name('edit');
         Route::delete('/{address}', [OrganizationAddressController::class, 'destroy'])->whereUuid('address')->name('destroy');
