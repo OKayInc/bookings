@@ -2,6 +2,7 @@
 
 namespace App\Domain\Calendars;
 
+use App\Domain\Appointments\AppointmentLocationService;
 use App\Enums\AppointmentStatus;
 use App\Enums\BookingStatus;
 use App\Enums\PlanLevel;
@@ -127,18 +128,7 @@ class CalendarSyncService
         if ($appointment->meeting_status === 'ready' && filled($appointment->meeting_join_url)) {
             $description .= "\nOnline meeting: {$appointment->meeting_join_url}";
         }
-        // A group slot may contain several client addresses. Never choose one
-        // client's address as the location for everyone else.
-        $location = $appointment->meeting_status === 'ready' && filled($appointment->meeting_join_url)
-            ? trim((string) $appointment->meeting_join_url)
-            : trim((string) $appointment->event_location);
-        if ($location === '') {
-            $addresses = $bookings->flatMap(fn ($booking) => $booking->answers
-                ->filter(fn ($answer) => $answer->question_type === 'address')
-                ->map(fn ($answer) => trim((string) (data_get($answer->normalized_json, 'formatted_address') ?: data_get($answer->value_json, 'value')))))
-                ->filter()->unique()->values();
-            if ($addresses->count() === 1) { $location = $addresses->first(); }
-        }
+        $location = app(AppointmentLocationService::class)->calendarLocation($appointment, $bookings);
         if ($provider === 'google') {
             return [
                 'summary' => $summary, 'description' => $description,

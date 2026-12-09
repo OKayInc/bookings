@@ -32,7 +32,7 @@ class AppointmentIntegrationObserver
         }
         if ($model instanceof Appointment && ! $model->wasRecentlyCreated
             && ! $model->wasChanged(['status', 'starts_at_utc', 'ends_at_utc', 'scheduling_timezone',
-                'event_location', 'show_starts_at_utc', 'show_ends_at_utc', 'meeting_join_url', 'meeting_provider'])) {
+                'event_location', 'default_address_snapshot', 'show_starts_at_utc', 'show_ends_at_utc', 'meeting_join_url', 'meeting_provider'])) {
             return;
         }
         if ($model instanceof Booking && ! $model->wasRecentlyCreated

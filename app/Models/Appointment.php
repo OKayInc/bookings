@@ -22,14 +22,14 @@ class Appointment extends Model
         'blocked_starts_at_utc', 'blocked_ends_at_utc', 'scheduling_timezone',
         'duration_value', 'capacity', 'status',
         'ticketing_enabled',
-        'event_occurrence_id', 'private_event_enabled', 'event_location', 'location_disclosure_mode',
+        'event_occurrence_id', 'private_event_enabled', 'event_location', 'default_address_snapshot', 'location_disclosure_mode',
         'location_disclosure_hours', 'show_starts_at_utc', 'show_ends_at_utc',
         'ticket_seating_scheme', 'ticket_seat_optional', 'ticket_seat_blocks',
         'meeting_provider', 'meeting_external_id', 'meeting_join_url', 'meeting_host_url',
         'meeting_status', 'meeting_error',
     ];
 
-    protected $hidden = ['event_occurrence_id', 'id', 'organization_id', 'appointment_type_id', 'event_location', 'meeting_join_url', 'meeting_host_url'];
+    protected $hidden = ['event_occurrence_id', 'id', 'organization_id', 'appointment_type_id', 'event_location', 'default_address_snapshot', 'meeting_join_url', 'meeting_host_url'];
     protected $appends = ['uuid'];
 
     protected function casts(): array

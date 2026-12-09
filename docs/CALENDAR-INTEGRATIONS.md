@@ -110,6 +110,39 @@ A synchronized appointment event is created as soon as the internal appointment/
 
 Rescheduling updates/recreates the new appointment's external events. When the old appointment becomes orphaned, its external events are removed.
 
+### Event location
+
+Google Calendar receives the location in the event's top-level `location` string.
+Microsoft Graph receives it in `location.displayName`. Neither integration relies
+on the event description to communicate the location.
+
+- Online appointments use their meeting link, not a physical address.
+- A specific appointment/event venue remains authoritative when set.
+- Otherwise, use the first applicable Address-type questionnaire field by its
+  saved position, preferring the normalized address. Other address fields are
+  not treated as the destination. If that field is absent or blank, use the
+  appointment type's optional default organization address.
+- A shared appointment has a location only when all non-cancelled/non-declined
+  bookings resolve to the same location. Conflicting or unknown destinations
+  are not replaced with an arbitrary attendee's address.
+
+New appointments snapshot their default address at creation, including the
+absence of a default, so future changes to organization configuration cannot
+silently relocate a booking. Rescheduling into a new physical appointment
+preserves the source physical appointment's snapshot. Older appointments
+without a snapshot use the current type default when needed during sync.
+
+To repair previously synchronized events after setting the correct default
+addresses, explicitly reconcile the configured window:
+
+```sh
+php artisan appointments:sync-calendars --reconcile
+```
+
+Existing event mappings are patched instead of creating duplicate events.
+The integration queue still skips unchanged payloads.
+
+
 The scheduled reconciliation command is:
 
 ```
