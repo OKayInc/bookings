@@ -26,6 +26,7 @@ class OrganizationPurgeService
         foreach (['bookings', 'appointments', 'booking_holds', 'organization_contacts', 'coupons', 'payment_transactions', 'payment_refunds'] as $table) {
             $rows[$table] = DB::table($table)->where('organization_id', $org->getKey())->count();
         }
+        $rows['organization_addresses'] = $rank < 4 ? $org->addresses()->count() : 0;
         $rows['appointment_types'] = $rank < 3 ? $org->appointmentTypes()->count() : 0;
         $rows['resource_links'] = $rank < 2 ? $org->resources()->count() : 0;
         $rows['memberships'] = $rank < 1 ? $org->memberships()->count() : 0;
@@ -74,7 +75,7 @@ class OrganizationPurgeService
                     DB::table($table)->whereIn('appointment_type_id', $types)->delete();
                 }
                 foreach (['appointment_contract_templates', 'gallery_photos', 'reusable_questions', 'availability_schedules',
-                    'organization_holidays', 'organization_taxes', 'organization_payment_settings', 'organization_conference_settings',
+                    'organization_holidays', 'organization_taxes', 'organization_addresses', 'organization_payment_settings', 'organization_conference_settings',
                     'payment_rules', 'coupon_offers', 'attendee_email_templates', 'calendar_connections'] as $table) {
                     DB::table($table)->where('organization_id', $id)->delete();
                 }

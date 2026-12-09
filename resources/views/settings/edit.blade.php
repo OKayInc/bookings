@@ -25,9 +25,9 @@
 
     <div class="section-card">
         <h2>Google questionnaire APIs</h2>
-        <p class="muted">Organization-specific keys override the deployment-level <code>GOOGLE_MAPS_API_KEY</code> and <code>GOOGLE_ROUTES_API_KEY</code> fallbacks for address validation and distance fees.</p>
+        <p class="muted">Organization-specific keys override the deployment-level <code>GOOGLE_MAPS_API_KEY</code> and <code>GOOGLE_ROUTES_API_KEY</code> fallbacks for address validation, address autocomplete and distance fees. Enable both Address Validation API and Places API (New) for the Maps key.</p>
         <div class="row">
-            <div class="field"><label for="google_maps_api_key">Address Validation API key</label><input id="google_maps_api_key" type="password" name="google_maps_api_key" autocomplete="new-password" placeholder="{{ $settings->google_maps_api_key ? 'Saved — leave blank to retain' : '' }}"></div>
+            <div class="field"><label for="google_maps_api_key">Address Validation / Places API (New) key</label><input id="google_maps_api_key" type="password" name="google_maps_api_key" autocomplete="new-password" placeholder="{{ $settings->google_maps_api_key ? 'Saved — leave blank to retain' : '' }}"></div>
             <div class="field"><label for="google_routes_api_key">Routes API key</label><input id="google_routes_api_key" type="password" name="google_routes_api_key" autocomplete="new-password" placeholder="{{ $settings->google_routes_api_key ? 'Saved — leave blank to retain' : '' }}"></div>
         </div>
         @if($settings->google_maps_api_key)<input type="hidden" name="clear_google_maps_api_key" value="0"><label class="inline-check"><input type="checkbox" name="clear_google_maps_api_key" value="1"> Clear saved Address Validation key</label>@endif

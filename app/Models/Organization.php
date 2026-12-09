@@ -208,6 +208,11 @@ class Organization extends Model
         return $this->hasMany(ReusableQuestion::class);
     }
 
+    public function addresses(): HasMany
+    {
+        return $this->hasMany(OrganizationAddress::class)->orderBy('label')->orderBy('id');
+    }
+
     public function contacts(): HasMany
     {
         return $this->hasMany(OrganizationContact::class);
