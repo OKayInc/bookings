@@ -52,6 +52,7 @@ class AppointmentType extends Model
         'ticket_seat_optional',
         'ticket_seat_blocks',
         'is_online',
+        'default_address_id',
         'meeting_provider',
         'capacity',
         'duration_mode',
@@ -98,7 +99,7 @@ class AppointmentType extends Model
         'reminder_before_unit', 'reminder_clients', 'reminder_resources',
     ];
 
-    protected $hidden = ['id', 'access_password', 'public_token', 'event_location'];
+    protected $hidden = ['id', 'access_password', 'public_token', 'event_location', 'default_address_id'];
 
     protected $appends = ['uuid', 'logo_url'];
 
@@ -232,6 +233,11 @@ class AppointmentType extends Model
     public function organization(): BelongsTo
     {
         return $this->belongsTo(Organization::class);
+    }
+
+    public function defaultAddress(): BelongsTo
+    {
+        return $this->belongsTo(OrganizationAddress::class, 'default_address_id');
     }
 
     public function effectiveOfflinePaymentSettings(): array

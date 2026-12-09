@@ -141,6 +141,10 @@ class StoreAppointmentTypeRequest extends FormRequest
             'ticket_seat_blocks.*.quantity' => ['nullable', 'integer', 'min:1', 'max:'.config('appointment-types.max_capacity', 100000)],
             'ticket_seat_blocks.*.seat_fee' => ['nullable', new MoneyAmount($currency)],
             'is_online' => ['nullable', 'boolean'],
+            'default_address_uuid' => [
+                Rule::excludeIf(fn (): bool => $this->boolean('is_online')),
+                'nullable', 'uuid',
+            ],
             'meeting_provider' => [
                 Rule::requiredIf(fn (): bool => $this->boolean('is_online')),
                 'nullable', Rule::enum(ConferenceProvider::class),
