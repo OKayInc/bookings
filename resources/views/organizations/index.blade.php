@@ -8,6 +8,9 @@
 <tr><td>{{ $organization->name }}</td><td>{{ $organization->timezone }}</td><td>{{ $organization->currency }}</td><td>{{ $organization->pivot->role }}</td><td class="actions">
 <form method="post" action="{{ route('organizations.switch', $organization) }}">@csrf<button class="btn" type="submit">Use</button></form>
 <a class="btn" href="{{ route('organizations.edit', $organization) }}">Edit</a>
+@can('update', $organization)
+<a class="btn" href="{{ route('organizations.addresses.index', $organization) }}">Addresses</a>
+@endcan
 </td></tr>
 @endforeach
 </tbody></table></div>

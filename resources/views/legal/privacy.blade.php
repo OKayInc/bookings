@@ -24,7 +24,7 @@
         <p class="small text-secondary mb-0">
             <strong>Effective:</strong> August 27, 2026
             <span class="mx-2" aria-hidden="true">&middot;</span>
-            <strong>Last updated:</strong> September 26, 2026
+            <strong>Last updated:</strong> December 9, 2026
         </p>
     </header>
 
@@ -154,6 +154,7 @@
             <li>to the relevant Organization, authorized staff and resources, and booking participants;</li>
             <li>to service providers supporting hosting, storage, email, messaging, analytics, security, support, payments, tax calculation, and other operations, under appropriate restrictions;</li>
             <li>to Google, Microsoft, video-conferencing, payment, and other services a user or Organization chooses to connect;</li>
+            <li>to Google Maps Platform when you use physical address autocomplete or validation. We send the address search or entered address for suggestions and verification, and retain the address you confirm, its Google place identifier and verification date for organization management. See the <a href="https://policies.google.com/privacy" rel="external">Google Privacy Policy</a>;</li>
             <li>to comply with law or valid government requests, protect rights and safety, or investigate fraud and misuse;</li>
             <li>in a financing, reorganization, merger, acquisition, or sale of assets, subject to applicable law and the integration-specific restrictions below;</li>
             <li>with the person's direction or consent.</li>

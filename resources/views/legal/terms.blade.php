@@ -24,7 +24,7 @@
         <p class="small text-secondary mb-0">
             <strong>Effective:</strong> August 27, 2026
             <span class="mx-2" aria-hidden="true">&middot;</span>
-            <strong>Last updated:</strong> September 14, 2026
+            <strong>Last updated:</strong> December 9, 2026
         </p>
     </header>
 
@@ -270,6 +270,7 @@
         <p>
             The Service may link to or interoperate with Third-Party Services. OKay Inc. does not control and is not responsible for their availability, accuracy, security, content, fees, decisions, acts, omissions, or data practices. Your use of them is governed by their own terms and may require a separate account. Enabling an integration authorizes the exchange of information needed to provide it.
         </p>
+        <p>Address autocomplete and validation use Google Maps Platform and are subject to the <a href="https://maps.google.com/help/terms_maps/" rel="external">Google Maps Terms of Service</a>. Address verification is not a guarantee that a location is suitable for an appointment; Organizations must confirm their own locations.</p>
     </section>
 
     <section id="availability" aria-labelledby="availability-title">

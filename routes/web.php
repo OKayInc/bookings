@@ -25,6 +25,7 @@ use App\Http\Controllers\PlatformPlanController;
 use App\Http\Controllers\PlatformUserImpersonationController;
 use App\Http\Controllers\GalleryPhotoController;
 use App\Http\Controllers\OrganizationController;
+use App\Http\Controllers\OrganizationAddressController;
 use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\OrganizationSettingsController;
 use App\Http\Controllers\OrganizationInvitationAcceptanceController;
@@ -255,6 +256,14 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::post('/organizations', [OrganizationController::class, 'store'])->name('organizations.store');
     Route::get('/organizations/{organization}/edit', [OrganizationController::class, 'edit'])->name('organizations.edit');
     Route::put('/organizations/{organization}', [OrganizationController::class, 'update'])->name('organizations.update');
+    Route::prefix('/organizations/{organization}/addresses')->name('organizations.addresses.')->group(function (): void {
+        Route::get('/', [OrganizationAddressController::class, 'index'])->name('index');
+        Route::post('/autocomplete', [OrganizationAddressController::class, 'autocomplete'])->middleware('throttle:60,1')->name('autocomplete');
+        Route::post('/verify', [OrganizationAddressController::class, 'verify'])->middleware('throttle:20,1')->block(15, 15)->name('verify');
+        Route::post('/confirm', [OrganizationAddressController::class, 'confirm'])->block(15, 15)->name('confirm');
+        Route::get('/{address}/edit', [OrganizationAddressController::class, 'edit'])->whereUuid('address')->name('edit');
+        Route::delete('/{address}', [OrganizationAddressController::class, 'destroy'])->whereUuid('address')->name('destroy');
+    });
     Route::post('/organizations/{organization}/gallery-photos', [GalleryPhotoController::class, 'storeForOrganization'])->name('organizations.gallery-photos.store');
     Route::patch('/gallery-photos/{galleryPhoto}', [GalleryPhotoController::class, 'update'])->name('gallery-photos.update');
     Route::delete('/gallery-photos/{galleryPhoto}', [GalleryPhotoController::class, 'destroy'])->name('gallery-photos.destroy');
