@@ -3,6 +3,7 @@
 namespace App\Domain\Bookings;
 
 use App\Domain\Appointments\AppointmentTypePricingService;
+use App\Domain\Appointments\AppointmentLocationService;
 use App\Domain\Questionnaires\QuestionnairePersistenceService;
 use App\Domain\Questionnaires\QuestionnairePricingService;
 use App\Domain\Questionnaires\QuestionnaireSubmission;
@@ -390,6 +391,7 @@ class BookingCreationService
             'duration_value' => $hold->duration_value,
             'capacity' => $capacity,
             'status' => AppointmentStatus::Scheduled->value,
+            'default_address_snapshot' => app(AppointmentLocationService::class)->defaultSnapshot($hold->appointmentType),
             'meeting_provider' => $hold->appointmentType->is_online ? $hold->appointmentType->meeting_provider?->value : null,
             'meeting_status' => $hold->appointmentType->is_online ? 'pending' : null,
             ...$this->ticketEvents->appointmentAttributes($hold->appointmentType, $startsAtUtc, $endsAtUtc),

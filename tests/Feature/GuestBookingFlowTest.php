@@ -36,6 +36,11 @@ class GuestBookingFlowTest extends TestCase
     {
         Notification::fake();
         [$organization, $type] = $this->availableType();
+        $address = $organization->addresses()->create([
+            'label' => 'Studio', 'formatted_address' => '123 Studio Street, Cornwall, ON, Canada',
+            'google_place_id' => 'studio-test', 'verified_at' => now(),
+        ]);
+        $type->update(['default_address_id' => $address->getKey()]);
 
         $slots = $this->getJson(route('public.booking.slots', $type).'?'.http_build_query([
             'access_mode' => 'direct',
@@ -75,6 +80,8 @@ class GuestBookingFlowTest extends TestCase
         $this->assertSame(1, OrganizationContact::count());
         $this->assertSame(1, Appointment::count());
         $this->assertSame('confirmed', $booking->status->value);
+        $this->assertSame('123 Studio Street, Cornwall, ON, Canada', $booking->appointment->default_address_snapshot);
+        $this->assertArrayNotHasKey('default_address_snapshot', $booking->appointment->toArray());
         Notification::assertSentOnDemand(BookingAccessEmail::class);
     }
 
@@ -110,6 +117,7 @@ class GuestBookingFlowTest extends TestCase
         $appointment = Appointment::query()->firstOrFail();
         $this->assertSame('jitsi', $appointment->meeting_provider->value);
         $this->assertSame('ready', $appointment->meeting_status);
+        $this->assertSame('', $appointment->default_address_snapshot);
         $this->assertStringStartsWith('https://meet.jit.si/appointment-to-', $appointment->meeting_join_url);
     }
 

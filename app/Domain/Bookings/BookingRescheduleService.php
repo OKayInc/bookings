@@ -2,6 +2,7 @@
 
 namespace App\Domain\Bookings;
 
+use App\Domain\Appointments\AppointmentLocationService;
 use App\Enums\AppointmentStatus;
 use App\Domain\Calendars\CalendarSyncService;
 use App\Domain\Calendars\CalendarAvailabilityService;
@@ -162,7 +163,7 @@ class BookingRescheduleService
             $from = Appointment::query()->whereKey($lockedBooking->appointment_id)->lockForUpdate()->firstOrFail();
             $to = $hold->appointment_id !== null
                 ? Appointment::query()->whereKey($hold->appointment_id)->lockForUpdate()->firstOrFail()
-                : $this->createAppointmentFromHold($hold);
+                : $this->createAppointmentFromHold($hold, $from);
 
             BookingReschedule::create([
                 'booking_id' => $lockedBooking->getKey(),
@@ -203,7 +204,7 @@ class BookingRescheduleService
         return $updated;
     }
 
-    private function createAppointmentFromHold(BookingHold $hold): Appointment
+    private function createAppointmentFromHold(BookingHold $hold, Appointment $from): Appointment
     {
         $hold->loadMissing(['resources', 'appointmentType']);
         $startsAtUtc = CarbonImmutable::instance($hold->starts_at_utc)->utc();
@@ -219,6 +220,9 @@ class BookingRescheduleService
             'duration_value' => $hold->duration_value,
             'capacity' => $hold->appointmentType()->value('capacity'),
             'status' => AppointmentStatus::Scheduled->value,
+            'default_address_snapshot' => $hold->appointmentType->is_online ? ''
+                : (($from->meeting_provider === null ? $from->default_address_snapshot : null)
+                    ?? app(AppointmentLocationService::class)->defaultSnapshot($hold->appointmentType)),
             'meeting_provider' => $hold->appointmentType->is_online ? $hold->appointmentType->meeting_provider?->value : null,
             'meeting_status' => $hold->appointmentType->is_online ? 'pending' : null,
             ...$this->ticketEvents->appointmentAttributes($hold->appointmentType, $startsAtUtc, $endsAtUtc),

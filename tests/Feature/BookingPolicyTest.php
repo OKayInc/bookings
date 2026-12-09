@@ -40,6 +40,12 @@ class BookingPolicyTest extends TestCase
     {
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-08-25 12:00 UTC'));
         $booking = $this->booking(now('UTC')->addDays(2));
+        $booking->appointment->update(['default_address_snapshot' => 'Original studio']);
+        $address = $booking->organization->addresses()->create([
+            'label' => 'New studio', 'formatted_address' => 'New studio address',
+            'google_place_id' => 'new-studio', 'verified_at' => now(),
+        ]);
+        $booking->appointmentType->update(['default_address_id' => $address->getKey()]);
         $token = Str::random(64);
         $newStart = now('UTC')->addDays(4)->startOfHour();
         BookingHold::create([
@@ -55,6 +61,7 @@ class BookingPolicyTest extends TestCase
         $this->assertSame(1, $booking->reschedule_count);
         $this->assertTrue($booking->appointment->starts_at_utc->equalTo($newStart));
         $this->assertCount(1, $booking->reschedules);
+        $this->assertSame('Original studio', $booking->appointment->default_address_snapshot);
         CarbonImmutable::setTestNow();
     }
 
