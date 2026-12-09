@@ -147,6 +147,33 @@ class OrganizationAddressTest extends TestCase
             && $request['sessionToken'] === $token);
     }
 
+    public function test_autocomplete_and_verification_have_independent_rate_limits(): void
+    {
+        [$user, $organization] = $this->organization();
+        $this->actingAs($user);
+        $this->fakeValidation();
+        Http::fake(['https://places.googleapis.com/*' => Http::response(['suggestions' => []])]);
+        $autocomplete = route('organizations.addresses.autocomplete', $organization);
+        $verify = route('organizations.addresses.verify', $organization);
+        $search = ['input' => '123 Main', 'session_token' => (string) Str::uuid()];
+        $address = ['label' => 'Studio', 'street_address' => '123 Main'];
+
+        // A full minute's autocomplete allowance must not consume verification attempts.
+        for ($i = 0; $i < 60; $i++) {
+            $this->postJson($autocomplete, $search)->assertOk();
+        }
+        $this->postJson($autocomplete, $search)->assertStatus(429);
+
+        for ($i = 0; $i < 20; $i++) {
+            $this->post($verify, $address)->assertOk();
+        }
+        $this->post($verify, $address)->assertStatus(429);
+
+        $this->travel(61)->seconds();
+        $this->postJson($autocomplete, $search)->assertOk();
+        $this->post($verify, $address)->assertOk();
+    }
+
     public function test_cross_organization_access_and_employee_permissions_are_enforced(): void
     {
         [$owner, $organization] = $this->organization();
