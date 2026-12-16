@@ -6,6 +6,9 @@
 <p class="muted">Active organization · {{ $organization->timezone }} · {{ $organization->currency }}</p>
 <div class="actions"><a class="btn" href="{{ route('organizations.index') }}">Switch organization</a><a class="btn" href="{{ route('admin.health') }}">System health</a></div>
 </div>
+@if($overduePayments?->total())
+    @include('dashboard.overdue-payments')
+@endif
 @if($startupChecklist)
     @include('dashboard.startup-checklist')
 @endif

@@ -70,6 +70,13 @@ $mayPay = $activeBooking && $paymentAmount > 0
         <?php if ($booking->balance_due_at_utc): ?><p class="muted">Balance due <?= e($booking->balance_due_at_utc->setTimezone($organization->timezone)->format('D, M j, Y · g:i A')) ?> (<?= e($organization->timezone) ?>).</p><?php endif; ?>
     <?php endif; ?>
 
+    <?php if ($mayPay && $initialOutstanding > 0 && !$booking->offline_payment_selected_at_utc && $booking->expires_at_utc): ?>
+        <?php if ($booking->expires_at_utc->lte(now('UTC'))): ?>
+            <p class="alert alert-warning">Payment is overdue. Your booking remains pending. If you’ve already paid, contact the organization before paying again.</p>
+        <?php else: ?>
+            <p class="muted">Initial payment due <?= e($booking->expires_at_utc->setTimezone($booking->booking_timezone)->format('D, M j, Y · g:i A T')) ?>.</p>
+        <?php endif; ?>
+    <?php endif; ?>
     <?php if ($mayPay): ?>
         <?php if ($availablePaymentProviders === []): ?>
             <div class="alert alert-warning">Online payment is not currently configured. Please contact <?= e($organization->name) ?>.</div>

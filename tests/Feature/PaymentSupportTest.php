@@ -260,17 +260,39 @@ class PaymentSupportTest extends TestCase
         Http::assertSentCount(1);
     }
 
-    public function test_expired_initial_payment_window_cancels_booking_and_open_checkout(): void
+    public function test_overdue_initial_payment_keeps_booking_and_valid_checkout_open(): void
     {
         $booking = $this->paidBooking(['expires_at_utc' => now('UTC')->subMinute()]);
+        $booking->organization->paymentSettings()->create([
+            'stripe_enabled' => true, 'stripe_test_mode' => true,
+            'stripe_secret_key' => 'sk_test_private', 'stripe_webhook_secret' => 'whsec_private',
+        ]);
         $payment = $this->payment($booking, ['checkout_url' => 'https://checkout.example.test']);
 
         $this->artisan('appointments:expire-pending-bookings')->assertSuccessful();
 
-        $this->assertSame('cancelled', $booking->fresh()->status->value);
-        $this->assertSame('payment_timeout', $booking->fresh()->cancellation_origin);
+        $this->assertSame('pending_payment', $booking->fresh()->status->value);
+        $this->assertSame('scheduled', $booking->appointment->fresh()->status->value);
+        $this->assertNull($booking->fresh()->cancellation_origin);
+        $this->assertTrue($booking->fresh()->expires_at_utc->equalTo($booking->expires_at_utc));
+        $this->assertSame(PaymentTransactionStatus::Pending, $payment->fresh()->status);
+        $this->get(route('public.bookings.manage', [$booking, 'manage-token']))
+            ->assertOk()->assertSee('Payment is overdue')->assertSee('Pay CAD 100.00 with Stripe');
+        $checkout = app(PaymentCheckoutService::class)->start($booking, PaymentProvider::Stripe, PaymentPurpose::Initial);
+        $this->assertTrue($checkout->is($payment));
+        $this->assertSame('https://checkout.example.test', $checkout->checkout_url);
+
+        // Checkout sessions still expire independently of the booking.
+        $payment->update(['expires_at_utc' => now('UTC')->subMinute()]);
+        Http::fake(['https://api.stripe.com/v1/checkout/sessions' => Http::response([
+            'id' => 'cs_retry', 'url' => 'https://checkout.stripe.test/retry', 'status' => 'open',
+        ])]);
+        $retry = app(PaymentCheckoutService::class)->start($booking, PaymentProvider::Stripe, PaymentPurpose::Initial);
         $this->assertSame(PaymentTransactionStatus::Cancelled, $payment->fresh()->status);
-        $this->assertNull($payment->fresh()->checkout_url);
+        $this->assertSame('https://checkout.stripe.test/retry', $retry->checkout_url);
+        $this->assertSame('pending_payment', $booking->fresh()->status->value);
+        $this->assertTrue($booking->fresh()->expires_at_utc->equalTo($booking->expires_at_utc));
+        Notification::assertNothingSent();
     }
 
     public function test_duplicate_retainer_capture_is_refunded_instead_of_becoming_an_unintended_balance_payment(): void

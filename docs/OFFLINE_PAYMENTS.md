@@ -6,13 +6,15 @@ For a CAD 50.00 appointment with a CAD 20.00 retainer, a verified CAD 20.00 rece
 
 Enable offline payment from **Appointment types → Edit → Offline payments / e-Transfer settings**. Enter payment instructions and a reservation payment window. The default is 24 hours; minutes, hours and days are accepted, up to 30 days. Offline payment is disabled by default, so this feature does not silently change existing payment choices. Stripe and PayPal remain available independently.
 
-The customer chooses **Pay offline / e-Transfer** on the existing secure booking-management page after the booking prerequisites permit payment. This starts and snapshots the type-specific deadline and instructions. The deadline is capped at the appointment start. Selecting again, refreshing, submitting a reference, or changing the appointment type settings never restarts an existing deadline. A booking whose previous online/default reservation window has already elapsed cannot acquire a new offline window.
+The customer chooses **Pay offline / e-Transfer** on the secure booking-management page once the booking prerequisites permit payment. The booking saves the applicable instructions and payment due date. Payment is due by the appointment start at the latest. Switching to offline payment after the online due date keeps the payment overdue. Selecting again, refreshing, submitting a reference or changing the appointment type settings never restarts an existing payment window.
 
 The customer sends the transfer outside this application and submits its reference/confirmation number. This creates an **unverified claim**, not a successful payment. Privileged staff are notified through the existing scheduler. Open the booking's **Payment review** page, check your bank or other records, then record the amount actually received. A matching submitted reference is linked to the receipt. The same verified transfer reference cannot be counted twice within one organization.
 
-Any positive, verified partial payment protects the offline reservation from its payment deadline, as requested. However, a CAD 5.00 receipt against a CAD 20.00 retainer does **not** falsely satisfy that retainer: the booking remains pending payment with CAD 15.00 initially outstanding. A CAD 20.00 receipt completes the retainer; a CAD 50.00 receipt settles the total. Staff can also record cash or other external payments without a transfer reference.
+Any positive, verified partial payment clears the initial offline payment reminder. A CAD 5.00 receipt against a CAD 20.00 retainer leaves the booking pending payment with CAD 15.00 initially outstanding. A CAD 20.00 receipt completes the retainer. A CAD 50.00 receipt settles the total. Staff can also record cash or other external payments without a transfer reference.
 
-At the deadline, a reservation with no verified partial/full payment is cancelled. Its capacity is released; the session and external calendar events are cancelled only if no other active booking/hold still requires that session. The customer receives an explanation and instructions to contact the business if money was already sent. A late transfer may be recorded using the explicit late-payment reconciliation checkbox, but it does not restore the cancelled booking or take back a slot now held by someone else.
+At the due date, staff see a dashboard warning if the booking still has no verified payment. The booking stays pending, the time and tickets remain reserved, and calendar events stay in place. Customers can still submit a transfer reference. Staff can record the receipt through **Review payment** or open the booking to cancel manually. Passing the due date does not send a cancellation email.
+
+Bookings cancelled for missing a payment under an earlier version stay cancelled. To reconcile a late transfer without restoring the booking, use the late-payment checkbox. Restoring the booking is a separate action on the booking page.
 
 ## After the appointment
 
@@ -44,9 +46,9 @@ php artisan appointments:send-outcome-reviews
 php artisan appointments:sync-calendars
 ```
 
-`appointments:expire-pending-bookings` now runs every minute in `routes/console.php`. It also delivers pending transfer-submission, extension and expiry notices. The existing outcome-review command remains scheduled every ten minutes. Calendar synchronization remains every five minutes and retries outstanding external-event deletions.
+`appointments:expire-pending-bookings` runs every minute in `routes/console.php`. It expires unverified email reservations and delivers pending transfer-submission and extension notices. The dashboard checks payment due dates directly and does not depend on the scheduler. The existing outcome-review command remains scheduled every ten minutes. Calendar synchronization remains every five minutes and retries outstanding external-event deletions.
 
-Keep the existing Laravel scheduler cron running; no new daemon or queue worker is introduced by this feature. With a functioning scheduler, expiry is processed on the next due run, not at the exact wall-clock microsecond. If you run the commands directly from cron instead of `schedule:run`, adjust the expiry command to run every minute; do not additionally duplicate it in the scheduler.
+Keep the existing Laravel scheduler cron running. No new daemon or queue worker is required. Deploy the change to all scheduler hosts so no old process can still cancel an overdue booking. If you run the commands directly from cron instead of `schedule:run`, run the expiry command once every minute.
 
 The payment/action state is stored in the shared database. Booking row locks, receipt/reference uniqueness and persisted notification markers prevent ordinary competing runs from recording the same receipt or repeatedly consuming the same review. Shared-cache scheduling locks alone are not assumed sufficient when each server uses its own Redis instance. SMTP/provider delivery and database commits cannot be made one atomic transaction: a crash after delivery but before marker commit can cause a duplicate email. Delivery errors are reported and unconsumed markers remain retryable.
 
@@ -72,4 +74,4 @@ php artisan optimize:clear
 php artisan optimize
 ```
 
-The regression test file is `tests/Feature/OfflineBookingPaymentsTest.php`. It contains 20 scenarios covering the example amounts, references, deadlines, duplicate receipts, partial payments, shared sessions, late money, authorization, review timing, extensions, blacklist provenance, settings, online-provider isolation and manual refund completion. These application tests must be run in the actual project; standalone PHP syntax checks are not a substitute for them.
+The regression test file is `tests/Feature/OfflineBookingPaymentsTest.php`. It covers the example amounts, references, overdue payments, duplicate receipts, partial payments, shared sessions, late money, authorization, review timing, extensions, blacklist provenance, settings, online-provider isolation and manual refund completion.

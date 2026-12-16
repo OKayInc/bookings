@@ -2,6 +2,7 @@
 
 namespace App\Domain\Payments;
 
+use App\Enums\BookingStatus;
 use App\Enums\PaymentProvider;
 use App\Enums\PaymentPurpose;
 use App\Enums\PaymentRefundStatus;
@@ -46,6 +47,10 @@ class PaymentRefundService
         $reason = 'Automatic refund for '.str_replace('_', ' ', (string) $booking->cancellation_origin).' cancellation.';
         $prepared = DB::transaction(function () use ($booking, $reason): Collection {
             $locked = Booking::query()->whereKey($booking->getKey())->lockForUpdate()->firstOrFail();
+            // A staff member may have restored the booking before the after-commit callback ran.
+            if ($locked->status !== BookingStatus::Cancelled) {
+                return collect();
+            }
             $percentage = $locked->cancellation_origin === 'client'
                 ? (int) $locked->client_refund_percentage_bps
                 : (int) $locked->staff_refund_percentage_bps;
@@ -196,6 +201,10 @@ class PaymentRefundService
     {
         $prepared = DB::transaction(function () use ($transaction, $reason): Collection {
             $booking = Booking::query()->whereKey($transaction->booking_id)->lockForUpdate()->firstOrFail();
+            // Late captures are only returned automatically while the booking is closed.
+            if (! in_array($booking->status, [BookingStatus::Cancelled, BookingStatus::Declined], true)) {
+                return collect();
+            }
             $locked = PaymentTransaction::query()->whereKey($transaction->getKey())->lockForUpdate()->firstOrFail();
             if ($locked->status !== PaymentTransactionStatus::Succeeded) {
                 return collect();

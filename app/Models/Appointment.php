@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Enums\AppointmentStatus;
+use App\Enums\BookingHoldStatus;
+use App\Enums\BookingStatus;
 use App\Enums\ConferenceProvider;
 use App\Enums\TicketSeatingScheme;
 use App\Enums\LocationDisclosureMode;
@@ -89,6 +91,19 @@ class Appointment extends Model
         return $this->hasMany(Booking::class);
     }
 
+    /** Call under the appointment lock before allocating places. */
+    public function remainingCapacity(): int
+    {
+        $booked = $this->bookings()
+            ->whereNotIn('status', [BookingStatus::Cancelled->value, BookingStatus::Declined->value])
+            ->sum('attendee_count');
+        $held = $this->bookingHolds()
+            ->where('status', BookingHoldStatus::Active->value)
+            ->where('expires_at_utc', '>', now('UTC'))
+            ->sum('attendee_count');
+
+        return max(0, $this->capacity - (int) $booked - (int) $held);
+    }
 
     public function resourceConfirmations(): HasMany
     {

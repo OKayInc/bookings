@@ -1,8 +1,37 @@
 @extends('layouts.app')
 @section('title', 'Booking '.$booking->reference)
 @section('content')
-@include('bookings.payment-review-link')
 <div class="page-heading"><h1>Booking {{ $booking->reference }}</h1><p><span class="badge">{{ $booking->status->label() }}</span> · {{ $booking->appointmentType->name }}</p></div>
+
+@if($canManage && $booking->status === \App\Enums\BookingStatus::Cancelled)
+    @php $pendingRefunds = $booking->refunds->where('status', \App\Enums\PaymentRefundStatus::Pending); @endphp
+    <section class="card" aria-labelledby="restore-title">
+        <div class="d-flex flex-column flex-md-row gap-3 align-items-md-center justify-content-between">
+            <div class="text-break">
+                <h2 class="h5" id="restore-title">Restore cancelled booking</h2>
+                @if($booking->cancellation_reason)
+                    <p class="text-body-secondary mb-2">{{ $booking->cancellation_reason }}</p>
+                @endif
+                @if($pendingRefunds->isNotEmpty())
+                    @php $reviewUrl = $pendingRefunds->contains('provider', \App\Enums\PaymentProvider::Offline) ? route('booking-payment-review.show', $booking) : '#booking-refunds'; @endphp
+                    <p class="mb-0">A refund is pending. <a href="{{ $reviewUrl }}">Review the refund</a> before restoring this booking.</p>
+                @else
+                    <p class="mb-1">Restore <strong>{{ $booking->first_name }} {{ $booking->last_name }}</strong> to <strong>{{ $booking->appointment->starts_at_utc->setTimezone($booking->organization->timezone)->format('M j, Y g:i A T') }}</strong> if the slot is available. The customer will receive an email.</p>
+                    <p class="small text-body-secondary mb-0">Payments and refunds stay on record. Any outstanding approvals or payments are still required.
+                        @if($booking->appointment->ticketing_enabled) Seat assignments may change. @endif
+                    </p>
+                @endif
+            </div>
+            @if($pendingRefunds->isEmpty())
+                <form class="flex-shrink-0" method="post" action="{{ route('bookings.restore', $booking) }}" onsubmit="return confirm('Restore this booking and notify the customer?');">
+                    @csrf
+                    <button class="btn btn-primary w-100" type="submit">Restore booking</button>
+                </form>
+            @endif
+        </div>
+    </section>
+@endif
+@include('bookings.payment-review-link')
 
 <div class="grid">
     <div class="card"><h3>Client</h3><p>{{ $booking->first_name }} {{ $booking->last_name }}</p><p>{{ $booking->email }} @if($booking->phone)<br>{{ $booking->phone }}@endif</p>@if($canManage)<p class="mb-0"><a href="{{ route('customers.show', $booking->contact) }}">View customer history</a></p>@endif</div>
@@ -110,7 +139,7 @@
         </tbody></table></div>
     @elseif($canManage)<p class="muted">No online payment attempt has been recorded.</p>@endif
     @if($canManage && $booking->refunds->isNotEmpty())
-        <h3 class="h5">Refunds</h3><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Created</th><th>Type</th><th>Amount</th><th>Status</th><th>Requested by</th><th>Reason</th></tr></thead><tbody>
+        <h3 class="h5" id="booking-refunds">Refunds</h3><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Created</th><th>Type</th><th>Amount</th><th>Status</th><th>Requested by</th><th>Reason</th></tr></thead><tbody>
         @foreach($booking->refunds as $refund)<tr><td>{{ $refund->created_at->setTimezone($booking->organization->timezone)->format('Y-m-d H:i') }}</td><td>{{ $refund->refund_type->label() }}</td><td>{{ $money->format($refund->amount_minor, $refund->currency) }}</td><td>{{ ucfirst($refund->status->value) }}@if($refund->failure_message)<div class="small text-danger">{{ $refund->failure_message }}</div>@endif @if($refund->status->value !== 'succeeded')<form class="mt-1" method="post" action="{{ route('bookings.refunds.retry', [$booking, $refund]) }}">@csrf<button class="btn btn-sm" type="submit">Retry</button></form>@endif</td><td>{{ $refund->requestedBy?->full_name ?? 'Automatic' }}</td><td>{{ $refund->reason }}</td></tr>@endforeach
         </tbody></table></div>
     @endif

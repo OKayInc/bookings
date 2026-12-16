@@ -49,10 +49,6 @@ class PaymentCheckoutService
             if (in_array($locked->status, [BookingStatus::Cancelled, BookingStatus::Declined], true)) {
                 throw new RuntimeException('A cancelled or declined booking cannot accept payment.');
             }
-            if ($locked->status === BookingStatus::PendingPayment && $locked->expires_at_utc?->isPast()) {
-                throw new RuntimeException('The payment window has expired. Please contact the organization.');
-            }
-            $netPaid = $locked->netPaidMinor();
             $initialOutstanding = $locked->initialOutstandingMinor();
             if ($purpose === PaymentPurpose::Initial) {
                 if ($locked->status !== BookingStatus::PendingPayment || $initialOutstanding <= 0) {

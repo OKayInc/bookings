@@ -119,7 +119,7 @@ class OrganizationStartupChecklist
             $adminUrl(route('organizations.edit', $organization)), 'Review taxes', ! $organization->collects_taxes);
         $steps[] = $this->step('payments', 'Set up online or offline payments', $liveProviders->isNotEmpty() || $offlineReady, $paymentNeeded,
             $paymentNeeded
-                ? ($offlineReady && $liveProviders->isEmpty() ? 'All chargeable appointment types accept offline payment. Verify transfers manually before their reservation deadlines.'
+                ? ($offlineReady && $liveProviders->isEmpty() ? 'All chargeable appointment types accept offline payment. Verify transfers manually and review overdue bookings on the dashboard.'
                     : ($liveProviders->isNotEmpty() ? 'At least one live payment provider is configured. Check your provider account and try checkout before accepting payments.'
                     : 'Your appointments can charge money, including extras or deposits. Enable Stripe or PayPal in live mode, or configure offline payment for every chargeable appointment type.'))
                 : 'Not needed for your current free appointments. Set up either provider when you add prices, paid extras or deposits.',

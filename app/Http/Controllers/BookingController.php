@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Domain\Bookings\BookingWorkflowService;
 use App\Domain\Bookings\BookingCancellationService;
+use App\Domain\Bookings\BookingRestorationService;
 use App\Domain\Bookings\ResourceConfirmationService;
 use App\Domain\Bookings\ContractSubmissionService;
 use App\Domain\Bookings\BookingScheduleProposalService;
@@ -14,6 +15,7 @@ use App\Domain\Tickets\TicketEventService;
 use App\Enums\ContractReviewStatus;
 use App\Enums\ResourceConfirmationStatus;
 use App\Enums\EventAdmissionApprovalStatus;
+use App\Exceptions\BookingRestorationException;
 use App\Models\Booking;
 use App\Models\BookingContractFile;
 use App\Models\BookingAnswerFile;
@@ -218,6 +220,25 @@ class BookingController extends Controller
         }
 
         return back()->with('success', 'Booking cancelled.');
+    }
+
+    public function restore(
+        Request $request,
+        Booking $booking,
+        OrganizationContext $context,
+        BookingRestorationService $restorations,
+    ): RedirectResponse {
+        $this->sameOrganization($booking, $context);
+        $this->authorize('manageScheduling', $context->organization());
+
+        try {
+            $restored = $restorations->restore($booking, $request->user()->person);
+        } catch (BookingRestorationException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        return redirect()->route('bookings.show', $restored)
+            ->with('success', 'Booking restored · '.$restored->status->label());
     }
 
     public function retryConference(

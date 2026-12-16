@@ -69,7 +69,7 @@
                 @error('window_unit')<p class="text-danger">{{ $message }}</p>@enderror
             </div>
         </div>
-        <p class="muted" id="payment-window-help">Maximum: 30 days. The deadline starts when the customer chooses offline payment and cannot extend past the appointment start.</p>
+        <p class="muted" id="payment-window-help">Choose up to 30 days from the time the customer selects offline payment. Payment is due by the appointment start at the latest. Overdue bookings stay reserved and appear on the dashboard for manual review.</p>
     </div>
 
     <div class="section-card">

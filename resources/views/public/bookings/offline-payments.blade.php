@@ -10,24 +10,22 @@
     <p>Initial amount still due: <strong>{{ $offlineMoney->format($booking->initialOutstandingMinor(), $booking->currency) }}</strong>.
     Total remaining balance: <strong>{{ $offlineMoney->format($booking->outstandingMinor(), $booking->currency) }}</strong>.</p>
     @if($booking->status->value === 'pending_payment' && !$booking->offline_payment_selected_at_utc)
-        <p>Select this option to receive payment instructions and your exact reservation deadline. Staff must verify payment before that deadline.</p>
+        <p>Select this option to see payment instructions and the due date. Staff will verify your transfer.</p>
         <form method="post" action="{{ route('public.offline-payments.choose', [$booking, $manageToken]) }}">@csrf<button class="btn btn-primary" type="submit">Pay offline / e-Transfer</button></form>
     @else
         <div class="rich-text mb-3">{!! app(\App\Support\Html\OfflinePaymentInstructions::class)->sanitize($booking->offline_payment_instructions ?? $effectiveOffline['instructions']) !!}</div>
         @if($booking->netPaidMinor() > 0)
-            <p class="alert alert-success">Verified received: {{ $offlineMoney->format($booking->netPaidMinor(), $booking->currency) }}. Your reservation will not expire for missing the offline-payment deadline.</p>
+            <p class="alert alert-success">Payment received and verified for {{ $offlineMoney->format($booking->netPaidMinor(), $booking->currency) }}.</p>
+        @elseif($offlineDeadlinePassed)
+            <p class="alert alert-warning"><strong>Payment is overdue.</strong> Your booking remains pending. If you’ve already sent a transfer, submit its reference once and wait for staff to verify it before paying again.</p>
         @elseif($booking->offline_payment_deadline_at_utc)
-            <p class="alert alert-warning"><strong>Payment must be verified by {{ $booking->offline_payment_deadline_at_utc->setTimezone($booking->booking_timezone)->format('Y-m-d H:i T') }}.</strong> Submitting a reference does not mark payment as received or extend the deadline.</p>
+            <p class="alert alert-warning"><strong>Payment due {{ $booking->offline_payment_deadline_at_utc->setTimezone($booking->booking_timezone)->format('Y-m-d H:i T') }}.</strong> Staff must verify receipt before the booking is marked paid.</p>
         @endif
-        @if($offlineDeadlinePassed)
-            <p class="alert alert-danger">The payment deadline has passed. Contact the organization about any transfer you already sent. Do not send a second transfer.</p>
-        @else
-            <form method="post" action="{{ route('public.offline-payments.reference', [$booking, $manageToken]) }}" class="form-stack">
-                @csrf<input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
-                <label>Transfer reference / confirmation number<input type="text" name="reference" value="{{ old('reference') }}" maxlength="191" required autocomplete="off"></label>
-                <button class="btn btn-primary" type="submit">Submit reference for verification</button>
-            </form>
-        @endif
+        <form method="post" action="{{ route('public.offline-payments.reference', [$booking, $manageToken]) }}" class="form-stack">
+            @csrf<input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+            <label>Transfer reference / confirmation number<input type="text" name="reference" value="{{ old('reference') }}" maxlength="191" required autocomplete="off"></label>
+            <button class="btn btn-primary" type="submit">Submit reference for verification</button>
+        </form>
     @endif
     @if($offlineReferences->isNotEmpty())
         <h3>Submitted references</h3>

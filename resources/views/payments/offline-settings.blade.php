@@ -40,7 +40,7 @@
             @error('offline_payment_window_unit')<p class="text-danger">{{ $message }}</p>@enderror
         </div>
     </div>
-    <p class="muted">Default: 1 day (24 hours). Maximum: 30 days. The deadline can never extend past the appointment start.</p>
+    <p class="muted">The default is 1 day (24 hours), up to a maximum of 30 days. Payment is due by the appointment start at the latest. Overdue bookings stay reserved and appear on the dashboard for manual review.</p>
 
     <div class="field">
         <label for="offline_payment_instructions">Default instructions shown to customers</label>

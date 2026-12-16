@@ -38,7 +38,7 @@ class OfflineBookingPaymentController extends Controller
         if ($request->boolean('offline_payment_use_organization_defaults')) {
             $appointmentType->forceFill(['offline_payment_use_organization_defaults' => true])->save();
 
-            return back()->with('success', 'Offline-payment settings now use the organization defaults. Existing reservation deadlines are unchanged.');
+            return back()->with('success', 'Offline-payment settings now use the organization defaults. Existing payment due dates are unchanged.');
         }
 
         if (! isset($data['window_value'], $data['window_unit'])) {
@@ -58,7 +58,7 @@ class OfflineBookingPaymentController extends Controller
             'offline_payment_window_minutes' => $minutes,
             'offline_payment_instructions' => $instructions,
         ])->save();
-        return back()->with('success', 'Offline-payment settings saved. Existing reservation deadlines are unchanged.');
+        return back()->with('success', 'Offline-payment settings saved. Existing payment due dates are unchanged.');
     }
 
     public function choose(Request $request, Booking $booking, string $token, OfflineBookingPaymentService $service): RedirectResponse
@@ -67,7 +67,7 @@ class OfflineBookingPaymentController extends Controller
         try { $service->select($booking); }
         catch (RuntimeException $exception) { return back()->with('error', $exception->getMessage()); }
         return redirect()->route('public.bookings.manage', [$booking, $token])
-            ->with('success', 'Offline payment selected. Follow the instructions and submit your transfer reference. Staff must verify receipt before the deadline.');
+            ->with('success', 'Offline payment selected. Follow the instructions and submit your transfer reference for staff verification.');
     }
 
     public function submitReference(Request $request, Booking $booking, string $token, OfflineBookingPaymentService $service): RedirectResponse

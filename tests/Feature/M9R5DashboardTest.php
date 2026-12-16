@@ -175,6 +175,98 @@ class M9R5DashboardTest extends TestCase
             ->assertViewHas('upcomingBookings', fn ($rows) => $rows->count() === 12 && $rows->perPage() === 25);
     }
 
+    public function test_overdue_initial_payments_are_actionable_across_dates_and_scoped_to_the_active_organization(): void
+    {
+        [, $organization] = $this->context(MembershipRole::Manager);
+        $now = CarbonImmutable::now('UTC');
+        $pending = ['status' => BookingStatus::PendingPayment, 'expires_at_utc' => $now, 'initial_payment_due_minor' => 2500];
+        $online = $this->booking($organization, '2026-09-20 10:00', $pending);
+        $offline = $this->booking($organization, '2026-09-25 11:00', $pending);
+        $offline->forceFill([
+            'offline_payment_selected_at_utc' => $now->subDay(),
+            'offline_payment_deadline_at_utc' => $now->subHour(),
+            'expires_at_utc' => $now->subHour(),
+        ])->save();
+        $foreign = $this->booking(Organization::factory()->create(), '2026-09-20 10:00', $pending);
+
+        $this->get(route('dashboard', ['range' => 'today']))->assertOk()
+            ->assertSee('Overdue initial payments (2)')
+            ->assertSee('CAD 25.00')->assertDontSee('CAD 100.00')
+            ->assertSee('Sep 4, 2026 8:00 AM EDT')
+            ->assertSeeInOrder([$offline->reference, $online->reference])
+            ->assertSee(route('bookings.show', $offline))
+            ->assertSee(route('booking-payment-review.show', $online))
+            ->assertDontSee($foreign->reference)
+            ->assertSee('No upcoming bookings in this date range.');
+
+        $online->update(['status' => BookingStatus::Cancelled]);
+        $offline->update(['paid_minor' => 2500, 'payment_status' => BookingPaymentStatus::PartiallyPaid]);
+        $this->get(route('dashboard'))->assertOk()->assertDontSee('Overdue initial payments');
+
+        // A service waiver does not cover the resource deposit.
+        $this->booking($organization, '2026-09-20 10:00', [
+            'payment_exempt' => true, 'deposit_minor' => 1500, 'initial_payment_due_minor' => 1500,
+            'payment_status' => BookingPaymentStatus::Waived,
+        ] + $pending);
+        $this->get(route('dashboard'))->assertOk()->assertSee('Overdue initial payments (1)')->assertSee('CAD 15.00');
+    }
+
+    public function test_payment_warnings_skip_other_workflows_settled_receipts_and_deferred_reviews(): void
+    {
+        [, $organization] = $this->context();
+        $now = CarbonImmutable::now('UTC');
+        $pending = ['status' => BookingStatus::PendingPayment, 'expires_at_utc' => $now->subHour()];
+        foreach ([
+            ['status' => BookingStatus::PendingEmailVerification],
+            ['status' => BookingStatus::Declined],
+            ['status' => BookingStatus::Confirmed],
+            ['expires_at_utc' => $now->addMinute()],
+            ['expires_at_utc' => null],
+            ['payment_exempt' => true],
+            ['payment_status' => BookingPaymentStatus::Waived],
+            ['payment_status' => BookingPaymentStatus::Paid, 'paid_minor' => 10000],
+            ['price_minor' => 0],
+        ] as $overrides) {
+            $this->booking($organization, '2026-09-20 10:00', $overrides + $pending);
+        }
+        $this->booking($organization, '2026-09-20 10:00', $pending)
+            ->forceFill(['offline_payment_selected_at_utc' => $now->subDay(), 'paid_minor' => 100])->save();
+        $this->booking($organization, '2026-09-03 10:00', $pending)
+            ->forceFill(['balance_followup_at_utc' => $now->addDay()])->save();
+        $this->booking($organization, '2026-09-03 10:00', $pending)
+            ->forceFill(['balance_followup_closed_at_utc' => $now])->save();
+
+        $this->get(route('dashboard'))->assertOk()->assertDontSee('Overdue initial payments');
+    }
+
+    public function test_payment_warnings_paginate_separately_and_include_legacy_payments(): void
+    {
+        [, $organization] = $this->context();
+        for ($i = 0; $i < 6; $i++) {
+            $last = $this->booking($organization, '2026-09-20 09:00', [
+                'status' => BookingStatus::PendingPayment, 'expires_at_utc' => CarbonImmutable::now('UTC'),
+            ]);
+        }
+
+        $this->get(route('dashboard', ['range' => 'today']))->assertOk()
+            ->assertSee('Overdue initial payments (6)')->assertSee('CAD 100.00')->assertDontSee($last->reference)
+            ->assertSee('payment_page=2');
+        $this->get(route('dashboard', ['range' => 'today', 'payment_page' => 2]))->assertOk()
+            ->assertSee($last->reference)
+            ->assertViewHas('upcomingBookings', fn ($rows) => $rows->currentPage() === 1);
+    }
+
+    public function test_employees_do_not_see_organization_payment_warnings(): void
+    {
+        [, $organization] = $this->context(MembershipRole::Employee);
+        $booking = $this->booking($organization, '2026-09-04 10:00', [
+            'status' => BookingStatus::PendingPayment, 'expires_at_utc' => CarbonImmutable::now('UTC'),
+        ]);
+        $this->get(route('dashboard'))->assertOk()
+            ->assertDontSee('Overdue initial payments')->assertDontSee($booking->reference)
+            ->assertDontSee(route('booking-payment-review.show', $booking));
+    }
+
     public function test_booking_and_payment_statuses_render_independently_with_text_and_colour(): void
     {
         [, $organization] = $this->context();
@@ -202,8 +294,8 @@ class M9R5DashboardTest extends TestCase
     {
         $this->context();
         $this->get(route('dashboard'))->assertOk()->assertSee('No upcoming bookings in this date range.');
-        $this->getJson(route('dashboard', ['range' => 'yesterday', 'per_page' => 100000, 'page' => 0]))
-            ->assertUnprocessable()->assertJsonValidationErrors(['range', 'per_page', 'page']);
+        $this->getJson(route('dashboard', ['range' => 'yesterday', 'per_page' => 100000, 'page' => 0, 'payment_page' => 0]))
+            ->assertUnprocessable()->assertJsonValidationErrors(['range', 'per_page', 'page', 'payment_page']);
         $this->getJson(route('dashboard', ['range' => ['all'], 'per_page' => ['10']]))
             ->assertUnprocessable()->assertJsonValidationErrors(['range', 'per_page']);
     }

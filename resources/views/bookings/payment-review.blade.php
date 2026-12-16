@@ -18,7 +18,15 @@
     @if($errors->any())<div class="alert alert-danger">{{ $errors->first() }}</div>@endif
     <p>Total: <strong>{{ $paymentMoney->format((int) $booking->price_minor, $booking->currency) }}</strong> · Verified received: <strong>{{ $paymentMoney->format($booking->netPaidMinor(), $booking->currency) }}</strong> · Outstanding: <strong>{{ $paymentMoney->format($outstanding, $booking->currency) }}</strong></p>
     @if($initialOutstanding > 0 && !$terminal)<p>Initial payment still outstanding: {{ $paymentMoney->format($initialOutstanding, $booking->currency) }}.</p>@endif
-    @if($booking->expires_at_utc && $booking->offline_payment_selected_at_utc)<p class="alert alert-warning">Offline reservation deadline: {{ $booking->expires_at_utc->setTimezone($booking->organization->timezone)->format('Y-m-d H:i T') }}. An unverified reference does not stop expiry.</p>@endif
+    @if($booking->status->value === 'pending_payment' && $booking->expires_at_utc && $outstanding > 0)
+        <p class="alert alert-warning">
+            @if($booking->expires_at_utc->lte(now('UTC')))
+                <strong>Initial payment overdue.</strong> Payment was due {{ $booking->expires_at_utc->setTimezone($booking->organization->timezone)->format('Y-m-d H:i T') }}. Record the payment below or <a href="{{ route('bookings.show', $booking) }}">open the booking</a> to cancel it.
+            @else
+                Initial payment due {{ $booking->expires_at_utc->setTimezone($booking->organization->timezone)->format('Y-m-d H:i T') }}. You’ll see a dashboard warning if payment is overdue.
+            @endif
+        </p>
+    @endif
     @if($booking->balance_followup_at_utc)<p>Next balance follow-up: {{ $booking->balance_followup_at_utc->setTimezone($booking->organization->timezone)->format('Y-m-d H:i T') }}.</p>@endif
     @if($booking->balance_followup_closed_at_utc)<p class="alert alert-warning">This booking's non-payment follow-up was closed by a manual blacklist decision. Receiving funds does not automatically remove that blacklist.</p>@endif
     @if($terminal)<p class="alert alert-danger">This booking is {{ $booking->status->value }}. Recording late money does not restore it or reclaim the released time slot.</p>@endif
@@ -64,6 +72,9 @@
     @forelse($booking->paymentActions->sortByDesc('created_at') as $action)
         <p><strong>{{ str_replace('_', ' ', ucfirst($action->action)) }}</strong> — {{ $action->created_at->setTimezone($booking->organization->timezone)->format('Y-m-d H:i T') }}
         @if($action->reference)<br>Reference: {{ $action->reference }}@endif
+        @if($action->action === 'booking_restored' && filled($action->metadata['cancellation_reason'] ?? null))
+            <br>Previous cancellation reason: {{ $action->metadata['cancellation_reason'] }}
+        @endif
         @if($action->action === 'transfer_submitted')<br>{{ $action->payment_transaction_id ? 'Verified receipt recorded' : 'Unverified — not marked paid' }}@endif
         @if(isset($action->metadata['amount_minor']))<br>Amount: {{ $paymentMoney->format((int) $action->metadata['amount_minor'], $booking->currency) }}@endif
         @if($action->actor)<br>Recorded by staff UUID {{ $action->actor->uuid }}@endif</p>

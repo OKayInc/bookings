@@ -7,6 +7,7 @@ use App\Domain\Availability\BookableSlot;
 use App\Domain\Bookings\BookingCancellationService;
 use App\Domain\Bookings\BookingCreationService;
 use App\Domain\Bookings\BookingPolicyService;
+use App\Domain\Bookings\BookingRestorationService;
 use App\Domain\Bookings\PublicBookingHoldService;
 use App\Domain\Bookings\PublicBookingAvailabilityService;
 use App\Domain\Tickets\TicketEventService;
@@ -206,6 +207,77 @@ class TicketingTest extends TestCase
         $this->assertSame(['1', '2'], $first->tickets->pluck('seat_label')->all());
     }
 
+    public function test_restoration_keeps_ticket_codes_and_free_original_seats_without_taking_a_held_seat(): void
+    {
+        Notification::fake();
+        CarbonImmutable::setTestNow('2026-08-24 12:00 UTC');
+        [$user, $organization] = $this->ownerContext();
+        $type = $this->ticketType($organization, ['capacity' => 4]);
+        $this->availability($organization);
+        $start = CarbonImmutable::parse('2026-08-31 09:00', 'America/Toronto')->utc();
+        $booking = $this->book($type, $start, 2, 'first@example.test');
+        $original = $booking->tickets->keyBy('seat_label');
+        $other = $this->book($type, $start, 1, 'second@example.test');
+        app(BookingCancellationService::class)->cancelByStaff($booking);
+        $hold = app(PublicBookingHoldService::class)->acquire($type, $start, 180, 'America/Toronto', 1)->hold;
+        $this->assertSame('1', $hold->ticket_seats[0]['seat_label']);
+
+        app(BookingRestorationService::class)->restore($booking->fresh(), $user->person);
+
+        $restored = $booking->tickets()->get()->keyBy('code');
+        $this->assertSame(['issued', 'issued'], $restored->pluck('status')->map->value->all());
+        $this->assertSame('seat:4', $restored[$original[1]->code]->seat_key);
+        $this->assertSame('seat:2', $restored[$original[2]->code]->seat_key);
+        $this->assertSame('seat:3', $other->tickets()->first()->seat_key);
+    }
+
+    public function test_restoration_rejects_a_different_seating_fee_even_with_capacity_remaining(): void
+    {
+        Notification::fake();
+        CarbonImmutable::setTestNow('2026-08-24 12:00 UTC');
+        [$user, $organization] = $this->ownerContext();
+        $type = $this->ticketType($organization, [
+            'capacity' => 3, 'ticket_seating_scheme' => 'section_seat',
+            'ticket_seat_blocks' => [
+                ['section' => 'Floor', 'row' => null, 'first_seat' => 1, 'last_seat' => 1, 'quantity' => 1, 'seat_fee_minor' => 500],
+                ['section' => 'Balcony', 'row' => null, 'first_seat' => 1, 'last_seat' => 2, 'quantity' => 2, 'seat_fee_minor' => 0],
+            ],
+            'pricing_mode' => 'per_attendee', 'attendee_pricing_mode' => 'flat', 'attendee_price_minor' => 2000,
+        ]);
+        $this->availability($organization);
+        $start = CarbonImmutable::parse('2026-08-31 09:00', 'America/Toronto')->utc();
+        $booking = $this->book($type, $start, 1, 'floor@example.test');
+        $this->book($type, $start, 1, 'balcony@example.test');
+        app(BookingCancellationService::class)->cancelByStaff($booking);
+        $this->book($type, $start, 1, 'replacement@example.test');
+
+        try {
+            app(BookingRestorationService::class)->restore($booking->fresh(), $user->person);
+            $this->fail('Restored a ticket at a different price.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('original ticket prices', $exception->getMessage());
+        }
+        $this->assertSame('cancelled', $booking->fresh()->status->value);
+        $this->assertSame('voided', $booking->tickets()->first()->status->value);
+    }
+
+    public function test_restoration_cannot_reissue_a_ticket_that_was_checked_in_before_cancellation(): void
+    {
+        Notification::fake();
+        CarbonImmutable::setTestNow('2026-08-24 12:00 UTC');
+        [$user, $organization] = $this->ownerContext();
+        $type = $this->ticketType($organization);
+        $this->availability($organization);
+        $start = CarbonImmutable::parse('2026-08-31 09:00', 'America/Toronto')->utc();
+        $booking = $this->book($type, $start, 1, 'used@example.test');
+        $booking->tickets->first()->update(['status' => 'checked_in', 'checked_in_at_utc' => now('UTC')]);
+        app(BookingCancellationService::class)->cancelByStaff($booking);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('unused, voided tickets');
+        app(BookingRestorationService::class)->restore($booking->fresh(), $user->person);
+    }
+
     public function test_ticket_inventory_definition_is_locked_while_a_future_event_has_bookings(): void
     {
         Notification::fake();
@@ -255,6 +327,11 @@ class TicketingTest extends TestCase
 
         $this->assertSame('pending_payment', $booking->status->value);
         $this->assertSame('reserved', $booking->tickets->first()->status->value);
+
+        CarbonImmutable::setTestNow($booking->expires_at_utc->addMinute());
+        $this->artisan('appointments:expire-pending-bookings')->assertSuccessful();
+        $this->assertSame('pending_payment', $booking->fresh()->status->value);
+        $this->assertSame('reserved', $booking->tickets->first()->fresh()->status->value);
 
         $payment = PaymentTransaction::create([
             'organization_id' => $booking->organization_id,
