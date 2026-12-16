@@ -38,11 +38,21 @@ The booking stores its final subtotal and tax total plus one immutable line per 
 
 `pending_payment` is reached only after email, contract and staff prerequisites are complete. Capturing the exact initial amount and currency confirms the booking. With a retainer, confirmation can occur while `payment_status` remains `partially_paid`; the outstanding balance stays payable from the private booking page.
 
-The initial payment window defaults to 60 minutes. The existing scheduled `appointments:expire-pending-bookings` command cancels an unpaid booking after that deadline and releases its ticket/capacity lifecycle. A provider capture delivered after expiry is still recorded and is automatically refunded in full.
+The online initial payment window defaults to 60 minutes (`PAYMENT_BOOKING_WINDOW_MINUTES`). When the due date passes, the dashboard warns staff who can manage the organization’s bookings. **Review payment** opens the payment record. Open the booking reference to cancel manually if necessary. Unpaid bookings remain pending and keep their time slot, resources and reserved tickets. The customer can still pay through the private booking page. [Offline payments](OFFLINE_PAYMENTS.md) use their own payment window.
+
+The scheduler still expires unverified email reservations and temporary holds. A provider checkout session can also expire independently. A customer can start another checkout while the booking is active. No payment deadline triggers a cancellation or refund. Previously cancelled bookings remain cancelled until staff restore them.
 
 Each checkout is an immutable `payment_transactions` row. Provider capture IDs, responses and lifecycle timestamps form the audit ledger. Completion validates the requested amount/currency, cancels other open local checkout attempts and is safe to process from both the browser return and webhook. A later duplicate capture is recorded and its excess is automatically refunded.
 
 Ticketed bookings use the same workflow: tickets stay Reserved while payment is pending and become Valid when the booking is confirmed.
+
+## Restoring a cancelled booking
+
+An owner, administrator or manager can open **Scheduling → Bookings**, select a cancelled booking and choose **Restore booking**. Confirm the original appointment time and customer before continuing. A pending refund must be resolved first. If a connected calendar still shows the cancelled event as busy, wait for calendar synchronization and try again.
+
+Restoring keeps the original reference, answers and payment history. It checks capacity, live holds and resource conflicts before reserving the original time. For ticketed events, unused tickets keep their codes and may receive different seats at the same price. A checked-in ticket prevents restoration.
+
+The normal verification, approval and payment rules decide the restored status. The customer receives a status update or a fresh email verification link. Calendar synchronization runs through the existing integration queue. Restoration never charges the customer or reverses a refund. A booking previously cancelled for a missed payment appears on the dashboard again if the payment is still overdue.
 
 ## Refunds
 

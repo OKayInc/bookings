@@ -15,7 +15,6 @@ use App\Models\Organization;
 use App\Models\PaymentTransaction;
 use App\Models\Person;
 use App\Notifications\BalancePaymentExtensionEmail;
-use App\Notifications\BookingStatusChangedEmail;
 use App\Notifications\OfflineTransferSubmittedEmail;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -48,21 +47,16 @@ class OfflineBookingPaymentService
                 throw new RuntimeException('Offline payment is not enabled for this appointment type.');
             }
             if ($locked->status !== BookingStatus::PendingPayment || $locked->initialOutstandingMinor() <= 0) {
-                throw new RuntimeException('An offline reservation deadline is only needed for an outstanding initial payment.');
+                throw new RuntimeException('Choose offline payment when an initial payment is due.');
             }
-            if ($locked->expires_at_utc !== null && $locked->expires_at_utc->lte(now('UTC'))) {
-                throw new RuntimeException('The existing reservation has expired. Please make a new booking.');
-            }
-            $deadline = CarbonImmutable::now('UTC')->addMinutes($offline['window_minutes']);
-            // A prepayment hold cannot run beyond the start of the appointment.
-            if ($locked->appointment->starts_at_utc->lt($deadline)) {
-                $deadline = CarbonImmutable::instance($locked->appointment->starts_at_utc);
-            }
-            if ($deadline->lte(now('UTC'))) {
-                throw new RuntimeException('This appointment has already started. Contact the organization.');
-            }
+            $now = CarbonImmutable::now('UTC');
+            // A change of payment method must not dismiss an overdue warning.
+            $deadline = $locked->expires_at_utc?->lte($now)
+                ? $locked->expires_at_utc
+                : $now->addMinutes($offline['window_minutes']);
+            $deadline = $deadline->min($locked->appointment->starts_at_utc);
             $locked->forceFill([
-                'offline_payment_selected_at_utc' => now('UTC'),
+                'offline_payment_selected_at_utc' => $now,
                 'offline_payment_deadline_at_utc' => $deadline,
                 'offline_payment_instructions' => $offline['instructions'],
                 'expires_at_utc' => $deadline,
@@ -99,9 +93,8 @@ class OfflineBookingPaymentService
                 throw new RuntimeException('Complete the booking prerequisites before sending a payment reference.');
             }
             if ($locked->status === BookingStatus::PendingPayment && $locked->offline_payment_selected_at_utc === null) {
-                throw new RuntimeException('Choose offline payment first to see your reservation deadline.');
+                throw new RuntimeException('Choose offline payment first to see your payment instructions.');
             }
-            $this->assertWithinDeadline($locked);
             $hash = $this->referenceHash($reference);
             $duplicate = BookingPaymentAction::query()->where('booking_id', $locked->getKey())
                 ->where('action', 'transfer_submitted')->where('reference_hash', $hash)->first();
@@ -134,9 +127,6 @@ class OfflineBookingPaymentService
             $terminal = in_array($locked->status, [BookingStatus::Cancelled, BookingStatus::Declined], true);
             if ($terminal && ! ($recordLate && $locked->cancellation_origin === 'payment_timeout')) {
                 throw new RuntimeException('A cancelled booking requires an explicit late-payment reconciliation. It cannot be restored by recording a receipt.');
-            }
-            if (! $terminal) {
-                $this->assertWithinDeadline($locked);
             }
             $source = null;
             if ($sourceActionUuid !== null && $sourceActionUuid !== '') {
@@ -191,8 +181,7 @@ class OfflineBookingPaymentService
             $this->audit($locked, 'payment_recorded', $actor, $idempotencyKey,
                 ['amount_minor' => $amountMinor, 'currency' => $locked->currency, 'late_payment' => $terminal], $payment, $reference);
             $locked = $this->state->refresh($locked);
-            // Any VERIFIED positive partial payment protects the offline reservation.
-            // A short retainer remains PendingPayment; it is not silently treated as a complete retainer.
+            // A verified partial payment clears the reminder. Any unpaid retainer remains due.
             if (! $terminal && $locked->status === BookingStatus::PendingPayment) {
                 $locked->forceFill([
                     'offline_payment_selected_at_utc' => $locked->offline_payment_selected_at_utc ?? now('UTC'),
@@ -204,7 +193,7 @@ class OfflineBookingPaymentService
             }
             return $payment;
         }, 3);
-        // Receipt totals commit before status/email side effects. A timeout re-check sees the verified funds.
+        // Receipt totals commit before status/email side effects.
         DB::transaction(function () use ($booking): void {
             $locked = Booking::query()->whereKey($booking->getKey())->lockForUpdate()->firstOrFail();
             if (! in_array($locked->status, [BookingStatus::Cancelled, BookingStatus::Declined], true)) {
@@ -326,25 +315,6 @@ class OfflineBookingPaymentService
                 } catch (\Throwable $exception) { report($exception); }
             }
         });
-        Booking::query()->where('status', BookingStatus::Cancelled->value)->where('cancellation_origin', 'payment_timeout')
-            ->whereNotNull('offline_payment_selected_at_utc')->whereNull('payment_expiry_notified_at_utc')
-            ->orderBy('id')->chunkById(100, function ($bookings) use (&$sent): void {
-                foreach ($bookings as $booking) {
-                    try {
-                        $sent += DB::transaction(function () use ($booking): int {
-                            $locked = Booking::query()->whereKey($booking->getKey())->lockForUpdate()->firstOrFail();
-                            if ($locked->payment_expiry_notified_at_utc !== null || $locked->status !== BookingStatus::Cancelled
-                                || $locked->cancellation_origin !== 'payment_timeout') { return 0; }
-                            $locked->load(['appointmentType', 'appointment']);
-                            Notification::route('mail', $locked->email)->notify(new BookingStatusChangedEmail($locked,
-                                'Your reservation was cancelled and its place released because no payment had been verified by the offline-payment deadline. '
-                                .'A submitted transfer reference is not proof of receipt. If you already sent funds, contact the organization; do not send a second transfer.'));
-                            $locked->forceFill(['payment_expiry_notified_at_utc' => now('UTC')])->save();
-                            return 1;
-                        });
-                    } catch (\Throwable $exception) { report($exception); }
-                }
-            });
         return $sent;
     }
 
@@ -365,16 +335,6 @@ class OfflineBookingPaymentService
     {
         if (in_array($booking->status, [BookingStatus::Cancelled, BookingStatus::Declined], true)) {
             throw new RuntimeException('This booking is cancelled or declined. A payment reference cannot restore it.');
-        }
-    }
-
-    private function assertWithinDeadline(Booking $booking): void
-    {
-        if ($booking->status === BookingStatus::PendingPayment && $booking->netPaidMinor() === 0) {
-            $deadline = $booking->offline_payment_deadline_at_utc ?? $booking->expires_at_utc;
-            if ($deadline !== null && $deadline->lte(now('UTC'))) {
-                throw new RuntimeException('The payment deadline has passed. Contact the organization to reconcile any transfer; the reservation cannot be extended by submitting a reference.');
-            }
         }
     }
 

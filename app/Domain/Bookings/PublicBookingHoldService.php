@@ -12,7 +12,6 @@ use App\Domain\Tickets\TicketInventoryService;
 use App\Enums\AppointmentStatus;
 use App\Enums\AttendanceMode;
 use App\Enums\BookingHoldStatus;
-use App\Enums\BookingStatus;
 use App\Models\Appointment;
 use App\Models\AppointmentContractTemplate;
 use App\Models\AppointmentType;
@@ -139,15 +138,7 @@ class PublicBookingHoldService
                 throw new RuntimeException('A required resource is closed for a holiday on the selected date.');
             }
 
-            $booked = $locked->bookings()
-                ->whereNotIn('status', [BookingStatus::Cancelled->value, BookingStatus::Declined->value])
-                ->sum('attendee_count');
-            $held = $locked->bookingHolds()
-                ->where('status', BookingHoldStatus::Active->value)
-                ->where('expires_at_utc', '>', now('UTC'))
-                ->sum('attendee_count');
-
-            if (((int) $booked + (int) $held + $attendeeCount) > (int) $locked->capacity) {
+            if ($attendeeCount > $locked->remainingCapacity()) {
                 throw new RuntimeException('This group appointment no longer has enough remaining capacity.');
             }
 

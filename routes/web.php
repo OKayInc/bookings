@@ -331,6 +331,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         Route::post('/bookings/{booking}/confirmations/{confirmation}/remind', [BookingController::class, 'remindConfirmation'])->name('bookings.confirmations.remind');
         Route::post('/bookings/{booking}/event-admission/{approval}/respond', [BookingController::class, 'respondEventAdmission'])->name('bookings.event-admission.respond');
         Route::post('/bookings/{booking}/cancel', [BookingController::class, 'cancel'])->name('bookings.cancel');
+        Route::post('/bookings/{booking}/restore', [BookingController::class, 'restore'])->name('bookings.restore');
         Route::post('/bookings/{booking}/refunds', [BookingRefundController::class, 'store'])->name('bookings.refunds.store');
         Route::post('/bookings/{booking}/deposit-override', [BookingController::class, 'overrideDeposit'])->name('bookings.deposit-override');
         Route::post('/bookings/{booking}/deposit-refunds', [BookingRefundController::class, 'deposit'])->name('bookings.deposit-refunds.store');

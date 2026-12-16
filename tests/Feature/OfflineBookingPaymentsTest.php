@@ -24,6 +24,7 @@ use App\Models\PaymentRefund;
 use App\Models\User;
 use App\Notifications\BalancePaymentExtensionEmail;
 use App\Notifications\BookingStatusChangedEmail;
+use App\Notifications\OfflineTransferSubmittedEmail;
 use App\Notifications\PostAppointmentOutcomeReviewEmail;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -94,7 +95,7 @@ class OfflineBookingPaymentsTest extends TestCase
         $this->assertSame($receipt->getKey(), $action->fresh()->payment_transaction_id);
     }
 
-    public function test_small_verified_partial_payment_protects_the_hold_without_falsely_satisfying_retainer(): void
+    public function test_small_verified_partial_payment_clears_deadline_without_falsely_satisfying_retainer(): void
     {
         $context = $this->context();
         $booking = $this->service()->select($this->booking($context));
@@ -107,21 +108,58 @@ class OfflineBookingPaymentsTest extends TestCase
         $this->assertNull($fresh->expires_at_utc);
     }
 
-    public function test_unverified_expired_transfer_releases_booking_and_emails_explanation_once(): void
+    public function test_overdue_transfer_keeps_booking_and_notifies_staff_once_without_cancelling(): void
     {
-        $booking = $this->service()->select($this->booking($this->context()));
+        $context = $this->context();
+        $booking = $this->service()->select($this->booking($context));
         $this->service()->submitReference($booking, 'UNVERIFIED', $this->key());
         $this->travel(25)->hours();
         $this->artisan('appointments:expire-pending-bookings')->assertExitCode(0);
         $this->artisan('appointments:expire-pending-bookings')->assertExitCode(0);
-        $this->assertSame(BookingStatus::Cancelled, $booking->fresh()->status);
-        $this->assertSame('cancelled', $booking->appointment->fresh()->status->value);
-        $this->assertSame('payment_timeout', $booking->fresh()->cancellation_origin);
-        $this->assertNotNull($booking->fresh()->payment_expiry_notified_at_utc);
-        Notification::assertSentOnDemandTimes(BookingStatusChangedEmail::class, 1);
+        $fresh = $booking->fresh();
+        $this->assertSame(BookingStatus::PendingPayment, $fresh->status);
+        $this->assertSame('scheduled', $fresh->appointment->status->value);
+        $this->assertSame(0, $fresh->netPaidMinor());
+        $this->assertTrue($fresh->expires_at_utc->equalTo($booking->offline_payment_deadline_at_utc));
+        $this->assertNull($fresh->cancellation_origin);
+        $this->assertNull($fresh->payment_expiry_notified_at_utc);
+        Notification::assertSentToTimes($context[0], OfflineTransferSubmittedEmail::class, 1);
+        Notification::assertSentOnDemandTimes(BookingStatusChangedEmail::class, 0);
     }
 
-    public function test_expiring_one_group_booking_does_not_cancel_another_booking(): void
+    public function test_overdue_booking_accepts_a_reference_and_staff_can_verify_the_payment(): void
+    {
+        $context = $this->context();
+        $booking = $this->service()->select($this->booking($context));
+        $this->travel(25)->hours();
+        $this->get(route('public.bookings.manage', [$booking, 'test-manage-token']))
+            ->assertOk()->assertSee('Payment is overdue')->assertSee('Submit reference for verification');
+        $this->post(route('public.offline-payments.reference', [$booking, 'test-manage-token']), [
+            'reference' => 'AFTER-DUE', 'idempotency_key' => $this->key(),
+        ])->assertSessionHas('success');
+        $action = $booking->paymentActions()->where('action', 'transfer_submitted')->firstOrFail();
+        $this->assertSame(0, $booking->fresh()->netPaidMinor());
+        $this->actingAs($context[0])->get(route('booking-payment-review.show', $booking))
+            ->assertOk()->assertSee('Initial payment overdue')->assertSee('AFTER-DUE');
+        $this->post(route('booking-payment-review.receipts', $booking), [
+            'amount' => '20.00', 'source_action_uuid' => $action->uuid,
+            'confirm_received' => '1', 'idempotency_key' => $this->key(),
+        ])->assertSessionHas('success');
+        $this->assertSame(BookingStatus::Confirmed, $booking->fresh()->status);
+        $this->assertSame(2000, $booking->fresh()->netPaidMinor());
+        $this->assertNull($booking->fresh()->expires_at_utc);
+    }
+
+    public function test_switching_to_offline_payment_after_the_due_date_preserves_the_warning(): void
+    {
+        $booking = $this->booking($this->context());
+        $this->travel(2)->hours();
+        $selected = $this->service()->select($booking);
+        $this->assertTrue($selected->offline_payment_deadline_at_utc->equalTo($booking->expires_at_utc));
+        $this->assertTrue($selected->expires_at_utc->equalTo($booking->expires_at_utc));
+    }
+
+    public function test_overdue_group_booking_keeps_both_reservations(): void
     {
         $context = $this->context();
         $booking = $this->service()->select($this->booking($context));
@@ -129,17 +167,20 @@ class OfflineBookingPaymentsTest extends TestCase
         $other->update(['appointment_id' => $booking->appointment_id, 'status' => 'confirmed', 'expires_at_utc' => null]);
         $this->travel(25)->hours();
         $this->artisan('appointments:expire-pending-bookings')->assertExitCode(0);
-        $this->assertSame(BookingStatus::Cancelled, $booking->fresh()->status);
+        $this->assertSame(BookingStatus::PendingPayment, $booking->fresh()->status);
         $this->assertSame('scheduled', $booking->appointment->fresh()->status->value);
         $this->assertSame(BookingStatus::Confirmed, $other->fresh()->status);
     }
 
-    public function test_late_receipt_can_be_reconciled_without_restoring_the_released_slot(): void
+    public function test_legacy_timeout_can_still_be_reconciled_without_restoring_the_released_slot(): void
     {
         $context = $this->context();
         $booking = $this->service()->select($this->booking($context));
-        $this->travel(25)->hours();
+        $booking->update(['status' => 'cancelled', 'cancellation_origin' => 'payment_timeout',
+            'cancelled_at_utc' => now('UTC'), 'expires_at_utc' => null]);
+        $booking->appointment->update(['status' => 'cancelled']);
         $this->artisan('appointments:expire-pending-bookings')->assertExitCode(0);
+        Notification::assertNothingSent();
         $this->service()->recordReceipt($booking, 2000, $context[0]->person, $this->key(), 'LATE-20', null, true);
         $this->assertSame(2000, $booking->fresh()->netPaidMinor());
         $this->assertSame(BookingStatus::Cancelled, $booking->fresh()->status);

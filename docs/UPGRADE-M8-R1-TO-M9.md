@@ -28,7 +28,7 @@ For each organization that will accept payment:
 5. Copy the PayPal Webhook ID into the organization settings.
 6. Complete a provider test payment, balance payment, cancellation refund and manual refund before enabling live credentials.
 
-The application-level provider timeout, checkout TTL and initial-payment reservation window may be overridden with `PAYMENT_REQUEST_TIMEOUT_SECONDS`, `PAYMENT_CHECKOUT_TTL_MINUTES` and `PAYMENT_BOOKING_WINDOW_MINUTES`. Keep the existing Laravel Scheduler running every minute so expired unpaid bookings are released. Provider credentials are not environment variables; they belong to each organization and are encrypted with `APP_KEY`.
+The application-level provider timeout, checkout TTL and initial-payment window may be overridden with `PAYMENT_REQUEST_TIMEOUT_SECONDS`, `PAYMENT_CHECKOUT_TTL_MINUTES` and `PAYMENT_BOOKING_WINDOW_MINUTES`. Keep the existing Laravel Scheduler running every minute for email verification expiry and payment notices. Current versions flag overdue payments on the dashboard for manual review. Provider credentials belong to each organization and are encrypted with `APP_KEY`.
 
 ## Existing data
 

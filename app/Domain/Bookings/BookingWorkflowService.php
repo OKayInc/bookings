@@ -6,6 +6,7 @@ use App\Enums\BookingStatus;
 use App\Enums\ContractReviewStatus;
 use App\Enums\EmailVerificationMode;
 use App\Enums\EventAdmissionApprovalStatus;
+use App\Exceptions\BookingRestorationException;
 use App\Models\Booking;
 use App\Notifications\BookingStatusChangedEmail;
 use App\Domain\Tickets\TicketLifecycleService;
@@ -79,6 +80,31 @@ class BookingWorkflowService
             return $booking->status;
         }
 
+        return $this->applyStatus($booking);
+    }
+
+    /** Called only after the restoration transaction has secured the original appointment. */
+    public function resumeAfterCancellation(Booking $booking): BookingStatus
+    {
+        if ($booking->status !== BookingStatus::Cancelled) {
+            throw new BookingRestorationException('Only a cancelled booking can be restored.');
+        }
+
+        $booking->forceFill([
+            'cancelled_at_utc' => null,
+            'cancellation_origin' => null,
+            'cancellation_reason' => null,
+            'payment_expiry_notified_at_utc' => null,
+            'expires_at_utc' => null,
+            'email_verification_token_hash' => null,
+            'email_verification_expires_at_utc' => null,
+        ]);
+
+        return $this->applyStatus($booking);
+    }
+
+    private function applyStatus(Booking $booking): BookingStatus
+    {
         $booking->loadMissing(['appointmentType', 'contractSubmissions', 'appointment.resources.person']);
         $type = $booking->appointmentType;
 
@@ -100,21 +126,29 @@ class BookingWorkflowService
 
         $previous = $booking->status;
         $status = $this->statusFor($booking);
+        if ($previous === BookingStatus::Cancelled && $status === BookingStatus::Declined) {
+            throw new BookingRestorationException('A required approval was declined. This booking cannot be restored.');
+        }
+
         $booking->update([
             'status' => $status->value,
             'expires_at_utc' => match ($status) {
                 BookingStatus::PendingEmailVerification => $booking->expires_at_utc
                     ?: now('UTC')->addHours((int) config('booking.email_verification_ttl_hours', 24)),
-                BookingStatus::PendingPayment => $booking->offline_payment_selected_at_utc !== null
-                    ? ($booking->netPaidMinor() > 0 ? null : $booking->offline_payment_deadline_at_utc)
-                    : ($previous === BookingStatus::PendingPayment && $booking->expires_at_utc !== null
-                        ? $booking->expires_at_utc
-                        : now('UTC')->addMinutes(max(15, (int) config('payments.booking_payment_window_minutes', 60)))),
+                BookingStatus::PendingPayment => $this->paymentDeadline($booking),
                 default => null,
             },
         ]);
 
         $this->tickets->sync($booking);
+
+        // Restoration sends a single update, including when payment or approval is still pending.
+        if ($previous === BookingStatus::Cancelled) {
+            if ($status === BookingStatus::Confirmed) {
+                $this->locations->notifyIfDue($booking);
+            }
+            return $status;
+        }
 
         if ($status !== $previous && in_array($status, [BookingStatus::Confirmed, BookingStatus::Declined], true)) {
             $fresh = $booking->fresh(['appointmentType', 'appointment']);
@@ -138,5 +172,26 @@ class BookingWorkflowService
         }
 
         return $status;
+    }
+
+    private function paymentDeadline(Booking $booking): ?\DateTimeInterface
+    {
+        if ($booking->offline_payment_selected_at_utc !== null) {
+            if ($booking->netPaidMinor() > 0) {
+                return null;
+            }
+            if ($booking->offline_payment_deadline_at_utc !== null) {
+                return $booking->offline_payment_deadline_at_utc;
+            }
+        }
+        if ($booking->status === BookingStatus::PendingPayment && $booking->expires_at_utc !== null) {
+            return $booking->expires_at_utc;
+        }
+        // The old timeout job cleared the online payment deadline. Keep it overdue on restore.
+        if ($booking->getRawOriginal('cancellation_origin') === 'payment_timeout') {
+            return $booking->getOriginal('cancelled_at_utc') ?? now('UTC');
+        }
+
+        return now('UTC')->addMinutes(max(15, (int) config('payments.booking_payment_window_minutes', 60)));
     }
 }

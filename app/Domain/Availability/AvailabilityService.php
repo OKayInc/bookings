@@ -3,8 +3,10 @@
 namespace App\Domain\Availability;
 
 use App\Enums\AppointmentStatus;
+use App\Enums\AttendanceMode;
 use App\Enums\AvailabilityExceptionMode;
 use App\Enums\BookingHoldStatus;
+use App\Exceptions\BookingRestorationException;
 use App\Models\Appointment;
 use App\Models\AppointmentType;
 use App\Models\AvailabilitySchedule;
@@ -181,6 +183,79 @@ class AvailabilityService
         return false;
     }
 
+    /**
+     * The caller holds the type and cancelled appointment locks. Lock the original
+     * allocations before reading conflicts so a concurrent hold cannot take them.
+     * Reuse the saved resources and buffers, even if the public offering changed.
+     */
+    public function assertCanReopen(Appointment $appointment): void
+    {
+        $resources = $appointment->resources()->orderBy('resources.id')->lockForUpdate()->get();
+        $type = $appointment->appointmentType;
+        $organization = $type->organization;
+        $start = $appointment->starts_at_utc->utc();
+        $end = $appointment->ends_at_utc->utc();
+        $blocked = new AvailabilityInterval($appointment->blocked_starts_at_utc->utc(), $appointment->blocked_ends_at_utc->utc());
+
+        if ((bool) $appointment->ticketing_enabled !== (bool) $type->ticketing_enabled || ! $type->permitsEventStart($start)) {
+            throw new BookingRestorationException('The original event is no longer offered at this time.');
+        }
+
+        $schedule = $this->schedules->effectiveForAppointmentType($type);
+        if (($schedule !== null && ! $this->fitsSchedule($schedule, $start, $end))
+            || $this->holidays->isClosed($organization, $start, $end)
+            || ! $this->seasons->contains($type, $start, $end)) {
+            throw new BookingRestorationException('The original appointment time is no longer available.');
+        }
+
+        // Without required resources the type itself is exclusive. Group sessions
+        // must also avoid reopening a second copy of a replacement session.
+        $exclusive = ! $resources->contains(fn (Resource $resource): bool => (bool) $resource->pivot->is_required);
+        if ($exclusive || $type->attendance_mode === AttendanceMode::Group) {
+            $appointments = $type->appointments()->where('status', AppointmentStatus::Scheduled->value);
+            $holds = $type->bookingHolds()->where('status', BookingHoldStatus::Active->value)
+                ->where('expires_at_utc', '>', now('UTC'));
+            foreach ([$appointments, $holds] as $allocation) {
+                if ($exclusive) {
+                    $allocation->where('blocked_starts_at_utc', '<', $blocked->end->format('Y-m-d H:i:s.u'))
+                        ->where('blocked_ends_at_utc', '>', $blocked->start->format('Y-m-d H:i:s.u'));
+                } else {
+                    $allocation->where('starts_at_utc', $start->format('Y-m-d H:i:s.u'));
+                }
+                if ($allocation->exists()) {
+                    throw new BookingRestorationException('The original appointment time is already booked or held.');
+                }
+            }
+        }
+
+        if ($resources->isEmpty()) {
+            return;
+        }
+        if ($organization->resources()->whereKey($resources->modelKeys())->count() !== $resources->count()) {
+            throw new BookingRestorationException('An original resource is no longer shared with this organization.');
+        }
+
+        $schedules = $this->schedules->effectiveForResources($organization, $resources);
+        $this->equipmentInventory->prime((clone $type)->setRelation('resources', $resources), $blocked->start, $blocked->end);
+        foreach ($resources as $resource) {
+            $schedule = $schedules[$resource->getKey()];
+            $quantity = $this->equipmentInventory->reservedQuantity($resource);
+            if (! $resource->is_active || ($schedule !== null && ! $this->fitsSchedule($schedule, $start, $end))
+                || ($quantity > 1 && ! $resource->usesQuantityInventory())
+                || $this->resourceHolidays->isClosed($resource, $organization, $start, $end)
+                || ! $this->resourceIsFree($resource, $type, $blocked, true, $quantity)) {
+                throw new BookingRestorationException('The original resource “'.$resource->name.'” is unavailable at this time.');
+            }
+        }
+    }
+
+    private function fitsSchedule(AvailabilitySchedule $schedule, CarbonImmutable $start, CarbonImmutable $end): bool
+    {
+        return $schedule->is_active && collect($this->scheduleIntervals($schedule, $start, $end))->contains(
+            fn (AvailabilityInterval $window): bool => $window->start->lte($start) && $window->end->gte($end),
+        );
+    }
+
     public function isResourceAvailableAt(
         Resource $resource,
         AppointmentType $type,
@@ -201,15 +276,7 @@ class AvailabilityService
         }
 
         $schedule = $this->schedules->effectiveForResource($type->organization, $resource);
-        if ($schedule === null || ! $schedule->is_active) {
-            return false;
-        }
-
-        $windows = $this->scheduleIntervals($schedule, $startsAtUtc, $endsAtUtc);
-        $fitsSchedule = collect($windows)->contains(
-            fn (AvailabilityInterval $window): bool => $window->start->lte($startsAtUtc) && $window->end->gte($endsAtUtc),
-        );
-        if (! $fitsSchedule) {
+        if ($schedule === null || ! $this->fitsSchedule($schedule, $startsAtUtc, $endsAtUtc)) {
             return false;
         }
 
@@ -218,6 +285,16 @@ class AvailabilityService
             $endsAtUtc->addMinutes((int) $type->buffer_after_minutes),
         );
 
+        return $this->resourceIsFree($resource, $type, $blocked, $freshExternalCalendars);
+    }
+
+    private function resourceIsFree(
+        Resource $resource,
+        AppointmentType $type,
+        AvailabilityInterval $blocked,
+        bool $freshExternalCalendars,
+        ?int $reservedQuantity = null,
+    ): bool {
         $busy = $this->externalCalendars->forResource(
             $resource,
             $type,
@@ -230,7 +307,7 @@ class AvailabilityService
             return ! $this->overlapsAny($blocked, $busy)
                 && $this->equipmentInventory->canReserve(
                     $resource,
-                    $this->equipmentInventory->requiredQuantity($resource),
+                    $reservedQuantity ?? $this->equipmentInventory->requiredQuantity($resource),
                     $blocked->start,
                     $blocked->end,
                 );

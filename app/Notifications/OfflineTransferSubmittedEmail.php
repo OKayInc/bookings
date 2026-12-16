@@ -28,8 +28,8 @@ class OfflineTransferSubmittedEmail extends Notification implements ShouldQueue,
             ->line('Outstanding balance: '.app(MoneyService::class)->format($booking->outstandingMinor(), $booking->currency).'.')
             ->line('Check your own banking/payment records before recording any amount as received. A reference alone is not proof of payment.');
         if ($booking->offline_payment_deadline_at_utc !== null && $booking->netPaidMinor() === 0) {
-            $mail->line('Reservation deadline: '.$booking->offline_payment_deadline_at_utc
-                ->setTimezone($booking->booking_timezone)->format('Y-m-d H:i T').'.');
+            $mail->line('Payment due '.$booking->offline_payment_deadline_at_utc
+                ->setTimezone($booking->booking_timezone)->format('Y-m-d H:i T').'. Overdue bookings stay pending for staff review.');
         }
         return $mail->action('Verify payment', route('booking-payment-review.show', $booking))
             ->line('Sign in as an authorized staff member to record payment.');

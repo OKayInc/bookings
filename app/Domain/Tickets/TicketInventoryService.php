@@ -4,6 +4,7 @@ namespace App\Domain\Tickets;
 
 use App\Enums\BookingHoldStatus;
 use App\Enums\TicketStatus;
+use App\Exceptions\BookingRestorationException;
 use App\Models\Appointment;
 use App\Models\AppointmentType;
 use App\Models\Booking;
@@ -31,6 +32,45 @@ class TicketInventoryService
         ?Booking $ignoredBooking = null,
     ): array {
         return $this->take($this->availableForAppointment($appointment, $ignoredHold, $ignoredBooking), $quantity);
+    }
+
+    /** @return list<array{seat_key:?string,section_label:?string,row_label:?string,seat_label:?string,seat_fee_minor:int}> */
+    public function reserveForRestoration(Booking $booking): array
+    {
+        // Cancellation releases seat_key but retains the labels. Match all original
+        // seats before using a free seat as a replacement for another attendee.
+        $wanted = $matched = $alternatives = [];
+        foreach ($booking->tickets as $position => $ticket) {
+            $wanted[$this->seatIdentity($ticket)][] = $position;
+        }
+        foreach ($this->availableForAppointment($booking->appointment) as $seat) {
+            $identity = $this->seatIdentity($seat);
+            if (! empty($wanted[$identity])) {
+                $matched[array_pop($wanted[$identity])] = $seat;
+            } else {
+                $alternatives[$seat['seat_fee_minor']][] = $seat;
+            }
+        }
+
+        $seats = [];
+        foreach ($booking->tickets as $position => $ticket) {
+            if (isset($matched[$position])) {
+                $seats[] = $matched[$position];
+            } elseif (! empty($alternatives[$ticket->seat_fee_minor])) {
+                $seats[] = array_pop($alternatives[$ticket->seat_fee_minor]);
+            } else {
+                throw new BookingRestorationException('There are no longer enough available seats at the original ticket prices.');
+            }
+        }
+
+        return $seats;
+    }
+
+    private function seatIdentity(Ticket|array $seat): string
+    {
+        return json_encode([
+            $seat['section_label'], $seat['row_label'], $seat['seat_label'], (int) $seat['seat_fee_minor'],
+        ], JSON_THROW_ON_ERROR);
     }
 
     /** @return list<array{seat_key:?string,section_label:?string,row_label:?string,seat_label:?string,seat_fee_minor:int}> */

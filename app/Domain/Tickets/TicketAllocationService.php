@@ -3,6 +3,7 @@
 namespace App\Domain\Tickets;
 
 use App\Enums\TicketStatus;
+use App\Exceptions\BookingRestorationException;
 use App\Models\Booking;
 use App\Models\BookingHold;
 use App\Models\Ticket;
@@ -56,6 +57,27 @@ class TicketAllocationService
         }
     }
 
+    /** The caller holds the appointment lock and has checked group capacity. */
+    public function restoreForBooking(Booking $booking): void
+    {
+        if (! $booking->appointment->ticketing_enabled) {
+            return;
+        }
+
+        $tickets = $booking->tickets()->lockForUpdate()->get();
+        if ($tickets->count() !== $booking->attendee_count || $tickets->contains(
+            fn (Ticket $ticket): bool => $ticket->status !== TicketStatus::Voided
+                || $ticket->checked_in_at_utc !== null || $ticket->checked_in_by_person_id !== null
+                || $ticket->appointment_id !== $booking->appointment_id,
+        )) {
+            throw new BookingRestorationException('Only bookings with a complete set of unused, voided tickets can be restored.');
+        }
+
+        $booking->setRelation('tickets', $tickets);
+        $this->assignSeats($booking, $this->inventory->reserveForRestoration($booking));
+        $booking->unsetRelation('tickets');
+    }
+
     /** @param array<int, mixed> $reservedSeats */
     public function reassignForBooking(Booking $booking, array $reservedSeats = [], ?BookingHold $hold = null): void
     {
@@ -76,6 +98,12 @@ class TicketAllocationService
             throw new RuntimeException('The proposed event would change the booking seating fee. Choose an event with the same seating fee or cancel and create a new booking.');
         }
 
+        $this->assignSeats($booking, $seats);
+    }
+
+    /** @param list<array<string, mixed>> $seats */
+    private function assignSeats(Booking $booking, array $seats): void
+    {
         foreach ($booking->tickets->values() as $position => $ticket) {
             $ticket->update([
                 'appointment_id' => $booking->appointment_id,
