@@ -14,6 +14,7 @@ use App\Domain\Resources\ConditionalResourceRequirementService;
 use App\Domain\Questionnaires\QuestionnaireSubmissionService;
 use App\Domain\Tickets\TicketEventService;
 use App\Domain\Tickets\TicketInventoryService;
+use App\Domain\Coupons\CouponBookingIntentService;
 use App\Domain\Coupons\CouponRedemptionService;
 use App\Domain\Questionnaires\QuestionnaireSubmission;
 use App\Domain\Taxes\OrganizationTaxService;
@@ -194,6 +195,7 @@ class PublicBookingController extends Controller
         AppointmentType $appointmentType,
         PublicAppointmentAccessService $access,
         PublicBookingHoldService $holds,
+        CouponBookingIntentService $couponIntents,
     ): JsonResponse {
         $data = $request->validate([
             'access_mode' => ['required', Rule::in(['direct', 'unlisted', 'invitation'])],
@@ -225,6 +227,8 @@ class PublicBookingController extends Controller
             $this->appointmentSelectionUrl($appointmentType, $data['access_mode'], $data['access_token'] ?? null),
         );
 
+        $couponIntents->attachToHold($request, $appointmentType, $lease->token);
+
         return response()->json([
             'continue_url' => route('public.booking-holds.edit', $lease->token),
             'expires_at_utc' => $lease->hold->expires_at_utc->toIso8601String(),
@@ -232,10 +236,12 @@ class PublicBookingController extends Controller
     }
 
     public function editHold(
+        Request $request,
         string $token,
         TicketEventService $ticketEvents,
         ConditionalResourceRequirementService $conditionalResources,
         ConfigurationCache $configuration,
+        CouponBookingIntentService $couponIntents,
     ): View|Response
     {
         $hold = $this->holdByToken($token);
@@ -266,6 +272,7 @@ class PublicBookingController extends Controller
 
         return view('public.bookings.details', [
             'showPricing' => $showPricing,
+            'couponCode' => $couponIntents->codeForHold($request, $hold, $token),
             'organization' => $hold->organization,
             'type' => $hold->appointmentType,
             'hold' => $hold,
@@ -385,6 +392,7 @@ class PublicBookingController extends Controller
         BookingCreationService $bookings,
         QuestionnaireSubmissionService $questionnaires,
         ConditionalResourceRequirementService $conditionalResources,
+        CouponBookingIntentService $couponIntents,
     ): RedirectResponse|Response {
         $hold = $this->holdByToken($token);
         if (! $hold->isActive()) {
@@ -447,6 +455,8 @@ class PublicBookingController extends Controller
         } catch (RuntimeException|\InvalidArgumentException $exception) {
             return back()->withInput()->withErrors(['booking' => $exception->getMessage()]);
         }
+
+        $couponIntents->clearHold($request, $token);
 
         $booking = $result->booking;
         if ($result->emailVerificationToken !== null) {

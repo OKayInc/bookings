@@ -191,10 +191,10 @@ class PublicCouponController extends Controller
             $type = $types->first();
             $intents->select($request, $coupon, $type);
 
-            return redirect()->route('public.appointment-types.show', [
+            return redirect()->to(route('public.appointment-types.show', [
                 'organizationSlug' => $coupon->organization->slug,
                 'appointmentSlug' => $type->slug,
-            ], 302, false).'#booking-scheduler';
+            ]).'#booking-scheduler');
         }
 
         return redirect()->route('public.coupons.appointments', $token);
@@ -242,10 +242,10 @@ class PublicCouponController extends Controller
 
         $intents->select($request, $coupon, $appointmentType);
 
-        return redirect()->route('public.appointment-types.show', [
+        return redirect()->to(route('public.appointment-types.show', [
             'organizationSlug' => $coupon->organization->slug,
             'appointmentSlug' => $appointmentType->slug,
-        ], 302, false).'#booking-scheduler';
+        ]).'#booking-scheduler');
     }
 
     private function assertUnlocked(Request $request, Coupon $coupon): void

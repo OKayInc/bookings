@@ -82,7 +82,7 @@
 
     <div class="section-card" id="booking-coupon-section" @if(!($showPricing ?? true)) hidden @endif>
         <h2>Gift card or coupon</h2>
-        <div class="field"><label for="coupon_code">Code <span class="muted">optional</span></label><input id="coupon_code" name="coupon_code" value="{{ old('coupon_code') }}" maxlength="80" autocomplete="off" placeholder="ABCD-EFGH-IJKL" @disabled(!($showPricing ?? true))></div>
+        <div class="field"><label for="coupon_code">Code <span class="muted">optional</span></label><input id="coupon_code" name="coupon_code" value="{{ old('coupon_code', $couponCode ?? '') }}" maxlength="80" autocomplete="off" placeholder="ABCD-EFGH-IJKL" @disabled(!($showPricing ?? true))></div>
         <p class="muted">The discount is verified again when the booking is submitted. Fixed-value cards retain any unused balance.</p>
     </div>
 
@@ -171,7 +171,7 @@
      if(taxIdentifier){taxIdentifier.hidden=!data.collects_taxes||!data.tax_identifier;taxIdentifier.textContent=data.tax_identifier?'Tax ID: '+data.tax_identifier:'';}
    }
  function escapeHtml(v){const d=document.createElement('div');d.textContent=String(v);return d.innerHTML;}
- form.addEventListener('change',e=>{if(e.target.name?.startsWith('answers[')||e.target.name==='coupon_code'){refreshVisibility();refreshNumericConstraints();clearTimeout(timer);timer=setTimeout(updateQuote,100);}}); form.addEventListener('input',e=>{if((e.target.type==='number'&&e.target.name?.startsWith('answers['))||e.target.name==='coupon_code'){refreshNumericConstraints();clearTimeout(timer);timer=setTimeout(updateQuote,350);}}); refreshVisibility(); refreshNumericConstraints(); if(initialQuote)renderQuote(initialQuote);else updateQuote();
+ form.addEventListener('change',e=>{if(e.target.name?.startsWith('answers[')||e.target.name==='coupon_code'){refreshVisibility();refreshNumericConstraints();clearTimeout(timer);timer=setTimeout(updateQuote,100);}}); form.addEventListener('input',e=>{if((e.target.type==='number'&&e.target.name?.startsWith('answers['))||e.target.name==='coupon_code'){refreshNumericConstraints();clearTimeout(timer);timer=setTimeout(updateQuote,350);}}); refreshVisibility(); refreshNumericConstraints(); if(initialQuote)renderQuote(initialQuote);else updateQuote(); if(document.getElementById('coupon_code').value.trim())updateQuote();
 })();
 </script>
 @endsection
