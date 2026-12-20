@@ -83,6 +83,9 @@ Route::get('/o/{organizationSlug}/gift-cards', [PublicCouponController::class, '
 Route::get('/o/{organizationSlug}/gift-cards/{couponOffer}', [PublicCouponController::class, 'show'])->name('public.coupons.show');
 Route::post('/o/{organizationSlug}/gift-cards/{couponOffer}', [PublicCouponController::class, 'purchase'])->middleware('throttle:20,1')->name('public.coupons.purchase');
 Route::get('/gift-card/{token}', [PublicCouponController::class, 'view'])->name('public.coupons.view');
+Route::post('/gift-card/{token}/use', [PublicCouponController::class, 'startBooking'])->middleware('throttle:30,1')->name('public.coupons.use');
+Route::get('/gift-card/{token}/appointments', [PublicCouponController::class, 'appointments'])->name('public.coupons.appointments');
+Route::post('/gift-card/{token}/appointments/{appointmentType}', [PublicCouponController::class, 'chooseAppointment'])->middleware('throttle:30,1')->name('public.coupons.appointments.choose');
 Route::post('/gift-card/{token}/unlock', [PublicCouponController::class, 'unlock'])->middleware('throttle:10,1')->name('public.coupons.unlock');
 Route::get('/gift-card/{token}/qr.svg', [PublicCouponController::class, 'qr'])->name('public.coupons.qr');
 Route::get('/coupon-payment/{payment}/{token}/stripe-return', [PublicCouponController::class, 'stripeReturn'])->middleware('throttle:30,1')->name('public.coupon-payments.stripe.return');
