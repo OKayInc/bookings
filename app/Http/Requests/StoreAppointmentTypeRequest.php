@@ -666,6 +666,26 @@ class StoreAppointmentTypeRequest extends FormRequest
 
             $appointmentType = $this->route('appointmentType') ?? $this->route('appointment_type');
             if ($appointmentType instanceof AppointmentType) {
+                foreach (\App\Models\AppointmentTypeStaffingGroup::where('appointment_type_id', $appointmentType->getKey())->with('initialResources')->get() as $staffingRule) {
+                    foreach ($staffingRule->initialResources as $resource) {
+                        $mode = ResourceRequirementMode::tryFrom((string) ($requirementModes[$resource->uuid] ?? ResourceRequirementMode::Inherit->value))
+                            ?? ResourceRequirementMode::Inherit;
+                        $stillOptional = $mode === ResourceRequirementMode::Optional;
+                        $stillReplacement = $mode === ResourceRequirementMode::Replacement
+                            && filled($staffingRule->legacy_replacement_group)
+                            && Str::lower(Str::squish((string) ($replacementNames[$resource->uuid] ?? ''))) === Str::lower($staffingRule->legacy_replacement_group);
+                        if (! in_array($resource->uuid, $selectedResourceUuids, true)
+                            || (filled($staffingRule->legacy_replacement_group) ? ! $stillReplacement : ! $stillOptional)) {
+                            $validator->errors()->add('resource_uuids', 'Update the on-demand staffing group before removing or changing the assignment of “'.$resource->name.'”. Existing appointments will be kept.');
+                        }
+                    }
+                    if (filled($staffingRule->legacy_replacement_group)) {
+                        $requested = $replacementGroups[Str::lower($staffingRule->legacy_replacement_group)] ?? [];
+                        if (array_diff($requested, $staffingRule->initialResources->pluck('uuid')->all()) !== []) {
+                            $validator->errors()->add('resource_uuids', 'Update the on-demand staffing group before adding candidates to its mapped replacement group.');
+                        }
+                    }
+                }
                 $appointmentType->loadMissing('questions.resourceRequirementRule.resources');
                 foreach ($appointmentType->questions as $question) {
                     $conditionalRule = $question->resourceRequirementRule;

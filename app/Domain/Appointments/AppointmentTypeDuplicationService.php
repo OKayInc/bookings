@@ -79,6 +79,7 @@ class AppointmentTypeDuplicationService
 
                 $resourceIds = $organization->resources()->pluck('resources.id')->all();
                 $this->copyResourceAndCalendarSelections($source, $copy, $resourceIds);
+                $this->copyStaffingRules($source, $copy, $resourceIds);
                 $this->copyQuestions($source, $copy, $resourceIds);
 
                 foreach ($source->shortNoticeFeeRules as $rule) {
@@ -166,6 +167,18 @@ class AppointmentTypeDuplicationService
                 'check_availability' => $calendar->pivot->check_availability,
                 'create_event' => $calendar->pivot->create_event,
             ]);
+        }
+    }
+
+    private function copyStaffingRules(AppointmentType $source, AppointmentType $copy, array $resourceIds): void
+    {
+        foreach (\App\Models\AppointmentTypeStaffingGroup::where('appointment_type_id', $source->getKey())->with('initialResources')->get() as $rule) {
+            $newRule = $this->replica($rule)->forceFill(['appointment_type_id' => $copy->getKey()]);
+            $newRule->save();
+            foreach ($rule->initialResources as $resource) {
+                $this->assertResourceAvailable($resource->getKey(), $resourceIds);
+                $newRule->initialResources()->attach($resource->getKey());
+            }
         }
     }
 

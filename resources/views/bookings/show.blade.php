@@ -384,6 +384,10 @@ document.querySelectorAll('[data-deposit-refund-form]').forEach((form) => {
 </div>
 @endif
 
+@if($canManage)
+<div class="card"><h2>On-demand staffing</h2><p>Invite group members to fill this appointment’s staffing needs, including people who are not assigned to its appointment type.</p><a class="btn" href="{{ route('bookings.staffing.show', $booking) }}">Manage on-demand staffing</a></div>
+@endif
+
 @if($booking->requires_resource_confirmation)
 <div class="card">
     <h2>Staff confirmation</h2>

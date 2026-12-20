@@ -376,6 +376,8 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         Route::post('/resource-sharing/accept', [\App\Http\Controllers\ResourceSharingController::class, 'accept'])->middleware('throttle:10,1')->name('resource-sharing.accept');
         Route::post('/resource-sharing/{invitation}/revoke', [\App\Http\Controllers\ResourceSharingController::class, 'revoke'])->middleware('throttle:20,1')->name('resource-sharing.revoke');
         Route::resource('resources', ResourceController::class)->except(['show']);
+        Route::resource('resource-groups', \App\Http\Controllers\ResourceGroupController::class)
+            ->parameters(['resource-groups' => 'resourceGroup'])->except(['show', 'destroy']);
         Route::get('/organization-members', [OrganizationMemberController::class, 'index'])->name('organization-members.index');
         Route::post('/organization-member-invitations', [OrganizationMemberController::class, 'store'])->name('organization-members.invitations.store');
         Route::delete('/organization-member-invitations/{invitation}', [OrganizationMemberController::class, 'destroy'])->name('organization-members.invitations.destroy');
@@ -392,6 +394,9 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->name('appointment-types.disable');
         Route::get('/appointment-types/{appointmentType}/calendars', [AppointmentTypeCalendarController::class, 'edit'])
             ->name('appointment-types.calendars.edit');
+        Route::get('/appointment-types/{appointmentType}/staffing', [\App\Http\Controllers\AppointmentTypeStaffingController::class, 'edit'])->name('appointment-types.staffing.edit');
+        Route::post('/appointment-types/{appointmentType}/staffing', [\App\Http\Controllers\AppointmentTypeStaffingController::class, 'store'])->name('appointment-types.staffing.store');
+        Route::delete('/appointment-types/{appointmentType}/staffing/{staffingRule}', [\App\Http\Controllers\AppointmentTypeStaffingController::class, 'destroy'])->name('appointment-types.staffing.destroy');
         Route::put('/appointment-types/{appointmentType}/calendars', [AppointmentTypeCalendarController::class, 'update'])
             ->name('appointment-types.calendars.update');
         Route::get('/appointment-types/{appointmentType}/questionnaire', [AppointmentQuestionController::class, 'index'])->name('appointment-types.questionnaire.index');
@@ -405,3 +410,5 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         Route::post('/appointment-types/{appointmentType}/gallery-photos', [GalleryPhotoController::class, 'storeForAppointmentType'])->name('appointment-types.gallery-photos.store');
     });
 });
+
+require __DIR__.'/staffing.php';

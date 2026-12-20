@@ -22,7 +22,7 @@ class Appointment extends Model
     protected $fillable = [
         'organization_id', 'appointment_type_id', 'starts_at_utc', 'ends_at_utc',
         'blocked_starts_at_utc', 'blocked_ends_at_utc', 'scheduling_timezone',
-        'duration_value', 'capacity', 'status',
+        'duration_value', 'capacity', 'status', 'staffing_snapshotted_at_utc',
         'ticketing_enabled',
         'event_occurrence_id', 'private_event_enabled', 'event_location', 'default_address_snapshot', 'location_disclosure_mode',
         'location_disclosure_hours', 'show_starts_at_utc', 'show_ends_at_utc',
@@ -37,6 +37,7 @@ class Appointment extends Model
     protected function casts(): array
     {
         return [
+            'staffing_snapshotted_at_utc' => 'immutable_datetime',
             'starts_at_utc' => 'immutable_datetime',
             'ends_at_utc' => 'immutable_datetime',
             'blocked_starts_at_utc' => 'immutable_datetime',
@@ -89,6 +90,11 @@ class Appointment extends Model
     public function bookings(): HasMany
     {
         return $this->hasMany(Booking::class);
+    }
+
+    public function staffingRequests(): HasMany
+    {
+        return $this->hasMany(StaffingRequest::class);
     }
 
     /** Call under the appointment lock before allocating places. */

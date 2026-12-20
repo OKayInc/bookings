@@ -16,6 +16,7 @@ Schedule::command('appointments:send-reminders')->everyTenMinutes()->withoutOver
 Schedule::command('appointments:send-outcome-reviews')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('customers:expire-access-entries')->hourly()->withoutOverlapping();
 Schedule::command('appointments:sync-staff-confirmations')->everyTenMinutes()->withoutOverlapping();
+Schedule::command('appointments:process-staffing')->everyMinute()->withoutOverlapping(5);
 Schedule::command('appointments:disclose-event-locations')->everyTenMinutes()->withoutOverlapping();
 
 Schedule::command('appointments:sync-calendars')->everyFiveMinutes()->withoutOverlapping();

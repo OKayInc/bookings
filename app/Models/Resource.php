@@ -196,6 +196,11 @@ class Resource extends Model
         return $this->hasMany(ResourceConfirmation::class);
     }
 
+    public function staffingInvitations(): HasMany
+    {
+        return $this->hasMany(StaffingInvitation::class);
+    }
+
     public function conditionalRequirementRules(): BelongsToMany
     {
         return $this->belongsToMany(

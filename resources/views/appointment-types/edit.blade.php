@@ -5,6 +5,7 @@
     <div><h1>Edit {{ $appointmentType->name }}</h1><p class="muted">Appointment type UUID: {{ $appointmentType->uuid }}</p></div>
     <div class="actions">
         <a class="btn" href="{{ route('resources.index') }}">Resources</a>
+        <a class="btn" href="{{ route('appointment-types.staffing.edit', $appointmentType) }}">On-demand staffing</a>
         <a class="btn" href="{{ route('appointment-types.questionnaire.index',$appointmentType) }}">Questionnaire</a>
         <a class="btn" href="{{ route('appointment-types.calendars.edit',$appointmentType) }}">Calendars</a>
         <a class="btn" href="{{ route('appointment-types.index') }}">Back to appointment types</a>

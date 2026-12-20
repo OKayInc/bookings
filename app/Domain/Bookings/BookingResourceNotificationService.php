@@ -33,7 +33,9 @@ class BookingResourceNotificationService
             ->pluck('resource_id')
             ->all();
 
+        $staffingResources = app(\App\Domain\Staffing\StaffingService::class)->managedResourceIds($booking->appointment);
         $recipients = collect($booking->appointment->resources)
+            ->reject(fn ($resource) => in_array($resource->getKey(), $staffingResources, true))
             ->reject(fn ($resource) => in_array($resource->getKey(), $confirmationEmailResourceIds, true))
             ->filter(fn ($resource) => $resource->type === 'person' && $resource->person !== null)
             ->map(function ($resource): array {

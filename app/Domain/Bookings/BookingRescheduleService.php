@@ -164,6 +164,9 @@ class BookingRescheduleService
             $to = $hold->appointment_id !== null
                 ? Appointment::query()->whereKey($hold->appointment_id)->lockForUpdate()->firstOrFail()
                 : $this->createAppointmentFromHold($hold, $from);
+            if ($hold->appointment_id !== null && ! $to->wasRecentlyCreated) {
+                app(\App\Domain\Staffing\StaffingService::class)->assertCompatibleSession($from, $to);
+            }
 
             BookingReschedule::create([
                 'booking_id' => $lockedBooking->getKey(),
@@ -235,6 +238,8 @@ class BookingRescheduleService
             ],
         ])->all());
         $hold->update(['appointment_id' => $appointment->getKey()]);
+
+        app(\App\Domain\Staffing\StaffingService::class)->snapshotForReschedule($from, $appointment);
 
         return $appointment;
     }

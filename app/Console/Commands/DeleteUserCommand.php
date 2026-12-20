@@ -55,6 +55,11 @@ class DeleteUserCommand extends Command
             $this->error('This person is assigned to a resource in a surviving organization. Reassign it first.');
             return self::FAILURE;
         }
+        if (\App\Models\StaffingInvitation::where('person_id', $user->person_id)
+            ->whereHas('request', fn ($query) => $query->when($ownedIds !== [], fn ($q) => $q->whereNotIn('organization_id', $ownedIds)))->exists()) {
+            $this->error('This person has on-demand staffing history in a surviving organization. Their person record must be retained; deletion cannot continue.');
+            return self::FAILURE;
+        }
 
         foreach ($owned as $org) {
             if (OrganizationMembership::query()->where('organization_id', $org->getKey())

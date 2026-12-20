@@ -34,6 +34,7 @@ class AppointmentLifecycleService
             }
 
             $locked->update(['status' => AppointmentStatus::Cancelled->value]);
+            app(\App\Domain\Staffing\StaffingService::class)->closeForAppointment($locked);
             return true;
         }, 3);
 
@@ -75,6 +76,7 @@ class AppointmentLifecycleService
 
                         if (! $hasBooking && ! $hasHold) {
                             $locked->update(['status' => AppointmentStatus::Cancelled->value]);
+                            app(\App\Domain\Staffing\StaffingService::class)->closeForAppointment($locked);
                             $count++;
                         }
                     });

@@ -407,6 +407,8 @@ class BookingCreationService
         );
         $hold->update(['appointment_id' => $appointment->getKey()]);
 
+        app(\App\Domain\Staffing\StaffingService::class)->snapshot($appointment);
+
         return $appointment;
     }
 

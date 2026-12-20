@@ -647,6 +647,9 @@
 
 <div class="section-card">
     <h2>Resources and confirmation</h2>
+    @if($appointmentType?->exists)
+        <p><a href="{{ route('appointment-types.staffing.edit', $appointmentType) }}">Configure on-demand staffing groups</a> for new appointments.</p>
+    @endif
     <p class="muted">Resources are the people, rooms, equipment or vehicles needed for this appointment. <a href="{{ route('resources.index') }}">Add or manage resources</a>, then select the ones to assign below.</p>
     <div class="field checkbox-list">
         <input type="hidden" name="show_resources_to_clients" value="0">

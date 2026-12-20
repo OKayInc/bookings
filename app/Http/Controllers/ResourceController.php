@@ -35,7 +35,7 @@ class ResourceController extends Controller
 
         $resourcesQuery = $organization->resources()
             ->with(['person', 'organization'])
-            ->withExists(['appointments', 'bookingHolds', 'confirmations']);
+            ->withExists(['appointments', 'bookingHolds', 'confirmations', 'staffingInvitations']);
 
         if ($search !== '') {
             $resourcesQuery->where('resources.name', 'like', '%'.$search.'%');
@@ -293,7 +293,8 @@ class ResourceController extends Controller
             }
             if ($locked->appointments()->exists()
                 || $locked->bookingHolds()->exists()
-                || $locked->confirmations()->exists()) {
+                || $locked->confirmations()->exists()
+                || $locked->staffingInvitations()->exists()) {
                 return redirect()->route('resources.index')->withErrors([
                     'resource' => 'This resource cannot be deleted because it has booking or appointment history. Disable it instead.',
                 ]);

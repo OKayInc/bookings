@@ -66,6 +66,10 @@ class OrganizationDeletionService
             if (DB::table('resource_share_invitations')->whereIn('resource_id', $ownedResourceIds)->where('status', 'accepted')->exists()) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['organization' => 'End all outgoing external resource shares before deleting this organization.']);
             }
+            if (\App\Models\StaffingInvitation::whereIn('resource_id', $ownedResourceIds)
+                ->whereHas('request', fn ($query) => $query->where('organization_id', '!=', $locked->getKey()))->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['organization' => 'An owned resource has on-demand staffing history in another organization. Keep this organization and disable its resources until that history has been resolved.']);
+            }
             $this->unshareResources($locked, $ownedResourceIds);
 
             // Delete booking history first. It owns answers, uploaded files,

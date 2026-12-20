@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('title', 'Resources')
 @section('content')
-<div class="actions" style="justify-content:space-between"><h1>Resources</h1><div class="d-flex flex-wrap gap-2">@if($canShareExternally)<a class="btn" href="{{ route('resource-sharing.index') }}">External resource sharing</a>@endif<a class="btn btn-primary" href="{{ route('resources.create') }}">Add resource</a></div></div>
+<div class="actions" style="justify-content:space-between"><h1>Resources</h1><div class="d-flex flex-wrap gap-2">@can('manageScheduling', $organization)<a class="btn" href="{{ route('resource-groups.index') }}">Resource groups</a>@endcan @if($canShareExternally)<a class="btn" href="{{ route('resource-sharing.index') }}">External resource sharing</a>@endif<a class="btn btn-primary" href="{{ route('resources.create') }}">Add resource</a></div></div>
 
 <form method="get" action="{{ route('resources.index') }}" class="card card-body mb-3" role="search">
 <div class="row g-2 align-items-end">
@@ -56,7 +56,7 @@
 <button class="btn btn-sm" type="submit">Save</button>
 </form>
 @endif
-</td><td><span class="badge">{{ $resource->is_active ? 'Active' : 'Inactive' }}</span></td><td>@if(hash_equals($resource->organization_id, $organization->getKey()))<div class="d-flex flex-wrap gap-1"><a class="btn" href="{{ route('resources.edit', $resource) }}">Edit</a>@if(! $resource->appointments_exists && ! $resource->booking_holds_exists && ! $resource->confirmations_exists)<form method="post" action="{{ route('resources.destroy', $resource) }}" onsubmit="return confirm('Delete this unused resource? Its appointment-type assignments, availability, and calendar configuration will also be removed.');">@csrf @method('DELETE')<button class="btn btn-danger" type="submit">Delete</button></form>@endif</div>@else<span class="badge">Shared from {{ $resource->organization->name }}</span>@endif</td></tr>
+</td><td><span class="badge">{{ $resource->is_active ? 'Active' : 'Inactive' }}</span></td><td>@if(hash_equals($resource->organization_id, $organization->getKey()))<div class="d-flex flex-wrap gap-1"><a class="btn" href="{{ route('resources.edit', $resource) }}">Edit</a>@if(! $resource->appointments_exists && ! $resource->booking_holds_exists && ! $resource->confirmations_exists && ! $resource->staffing_invitations_exists)<form method="post" action="{{ route('resources.destroy', $resource) }}" onsubmit="return confirm('Delete this unused resource? Its appointment-type assignments, availability, and calendar configuration will also be removed.');">@csrf @method('DELETE')<button class="btn btn-danger" type="submit">Delete</button></form>@endif</div>@else<span class="badge">Shared from {{ $resource->organization->name }}</span>@endif</td></tr>
 @empty<tr><td colspan="8">{{ $search !== '' || $type !== null ? 'No resources match your search or filter.' : 'No resources yet.' }}</td></tr>@endforelse
 </tbody></table></div></div>
 <div class="mt-3">{{ $resources->links('pagination::bootstrap-5') }}</div>

@@ -85,6 +85,10 @@ class ConditionalResourceRequirementService
         if ($resources->contains(fn (Resource $resource): bool => $this->requirements->isRequired($resource, $type))) {
             throw new InvalidArgumentException('A condition can only promote resources whose normal appointment requirement is optional.');
         }
+        if (\App\Models\AppointmentTypeStaffingGroup::where('appointment_type_id', $type->getKey())
+            ->whereHas('initialResources', fn ($query) => $query->whereIn('resources.id', $resources->modelKeys()))->exists()) {
+            throw new InvalidArgumentException('Remove this resource from the on-demand staffing group’s initial candidates before using it in a conditional question.');
+        }
         if ($mode === ConditionalResourceFulfillmentMode::OneOf
             && $resources->contains(fn (Resource $resource): bool => $resource->usesQuantityInventory())) {
             throw new InvalidArgumentException('Quantity-managed equipment cannot be used in a one-of-N conditional group. Use the all-resources mode instead.');

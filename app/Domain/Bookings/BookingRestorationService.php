@@ -45,6 +45,7 @@ class BookingRestorationService
             $locked->setRelation('appointment', $appointment)->setRelation('appointmentType', $type);
 
             if ($appointment->status === AppointmentStatus::Cancelled) {
+                app(\App\Domain\Staffing\StaffingService::class)->assertCanRestore($appointment);
                 $this->availability->assertCanReopen($appointment);
             }
             if ($locked->attendee_count > $appointment->remainingCapacity()) {

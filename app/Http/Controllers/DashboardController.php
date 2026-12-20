@@ -70,8 +70,18 @@ class DashboardController extends Controller
             ? $this->overduePayments($organization, $now->utc())->appends($pagination)->fragment('overdue-payments')
             : null;
         $organization->loadCount(['resources', 'appointmentTypes', 'memberships']);
+        $staffingWarnings = $canManageBookings
+            ? \App\Models\StaffingRequest::query()->where('organization_id', $organization->getKey())
+                ->where('status', 'action_required')->whereNull('closed_at_utc')->where('starts_at_utc', '>', $now->utc())
+                ->whereHas('appointment', fn ($query) => $query->where('status', AppointmentStatus::Scheduled->value)
+                    ->whereHas('bookings', fn ($bookings) => $bookings->whereNotIn('status', ['cancelled', 'declined'])))
+                ->with(['appointment.bookings' => fn ($query) => $query->whereNotIn('status', ['cancelled', 'declined'])->orderBy('id')])
+                ->withCount(['invitations as accepted_count' => fn ($query) => $query->where('status', 'accepted')])
+                ->orderBy('starts_at_utc')->limit(10)->get()
+            : collect();
 
         return view('dashboard', [
+            'staffingWarnings' => $staffingWarnings,
             'organization' => $organization,
             'upcomingBookings' => $upcomingBookings,
             'overduePayments' => $overduePayments,

@@ -20,8 +20,12 @@ class ResourceConfirmationService
     public function ensureForBooking(Booking $booking): void
     {
         $booking->loadMissing(['appointment.resources.person', 'appointmentType']);
+        $staffingResources = app(\App\Domain\Staffing\StaffingService::class)->managedResourceIds($booking->appointment);
 
         foreach ($booking->appointment->resources as $resource) {
+            if (in_array($resource->getKey(), $staffingResources, true)) {
+                continue;
+            }
             if ($resource->person_id === null || $resource->person === null) {
                 continue;
             }

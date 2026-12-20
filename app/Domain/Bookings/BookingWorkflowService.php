@@ -59,6 +59,12 @@ class BookingWorkflowService
             }
         }
 
+        // The snapshotted minimum applies even when legacy confirmations are disabled.
+        // Exhausting invitations leaves the booking awaiting staff, never auto-declines it.
+        if (app(\App\Domain\Staffing\StaffingService::class)->hasRequiredPending($booking)) {
+            return BookingStatus::PendingStaffConfirmation;
+        }
+
         $initialOutstanding = $booking->initialOutstandingMinor();
         if ((int) $booking->initial_payment_due_minor === 0
             && (int) $booking->price_minor > 0
@@ -117,6 +123,10 @@ class BookingWorkflowService
             $booking->loadMissing('eventAdmissionApprovals');
             $prerequisitesReady = $booking->eventAdmissionApprovals
                 ->contains(fn ($approval) => $approval->status === EventAdmissionApprovalStatus::Accepted);
+        }
+
+        if ($prerequisitesReady) {
+            app(\App\Domain\Staffing\StaffingService::class)->activateForBooking($booking);
         }
 
         if ($prerequisitesReady && $booking->requires_resource_confirmation) {
