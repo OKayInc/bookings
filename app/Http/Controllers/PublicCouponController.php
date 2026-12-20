@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Coupons\CouponBookingIntentService;
 use App\Domain\Coupons\CouponCheckoutService;
 use App\Domain\Coupons\CouponQrCodeService;
 use App\Domain\Money\MoneyService;
@@ -13,6 +14,7 @@ use App\Enums\CouponDeliveryMethod;
 use App\Enums\PaymentProvider;
 use App\Models\Coupon;
 use App\Models\CouponOffer;
+use App\Models\AppointmentType;
 use App\Models\Organization;
 use App\Models\PaymentTransaction;
 use Illuminate\Http\RedirectResponse;
@@ -152,11 +154,103 @@ class PublicCouponController extends Controller
         return view('public.coupons.return', ['organization' => $payment->organization, 'successful' => false, 'message' => 'Checkout was cancelled. You have not been charged.']);
     }
 
-    public function view(Request $request, string $token): View
+    public function view(Request $request, string $token, CouponBookingIntentService $intents): View
     {
         $coupon = $this->byToken($token);
-        $unlocked = $request->session()->get('coupon_access.'.$coupon->uuid) === true;
-        return view($unlocked ? 'public.coupons.view' : 'public.coupons.password', ['organization' => $coupon->organization, 'coupon' => $coupon, 'token' => $token]);
+        $data = ['organization' => $coupon->organization, 'coupon' => $coupon, 'token' => $token];
+
+        if ($request->session()->get('coupon_access.'.$coupon->uuid) !== true) {
+            return view('public.coupons.password', $data);
+        }
+
+        $canUse = $intents->canUse($coupon);
+
+        return view('public.coupons.view', $data + [
+            'canUse' => $canUse,
+            'availableTypes' => $canUse ? $intents->eligibleAppointmentTypes($coupon) : collect(),
+        ]);
+    }
+
+    public function startBooking(Request $request, string $token, CouponBookingIntentService $intents): RedirectResponse
+    {
+        $coupon = $this->byToken($token);
+        $this->assertUnlocked($request, $coupon);
+
+        if (! $intents->canUse($coupon)) {
+            return redirect()->route('public.coupons.view', $token)
+                ->withErrors(['coupon' => 'This coupon is no longer available for a new booking.']);
+        }
+
+        $types = $intents->eligibleAppointmentTypes($coupon);
+        if ($types->isEmpty()) {
+            return redirect()->route('public.coupons.view', $token)
+                ->withErrors(['coupon' => 'No eligible appointments are currently available through public booking.']);
+        }
+
+        if ($types->count() === 1) {
+            $type = $types->first();
+            $intents->select($request, $coupon, $type);
+
+            return redirect()->route('public.appointment-types.show', [
+                'organizationSlug' => $coupon->organization->slug,
+                'appointmentSlug' => $type->slug,
+            ], 302, false).'#booking-scheduler';
+        }
+
+        return redirect()->route('public.coupons.appointments', $token);
+    }
+
+    public function appointments(Request $request, string $token, CouponBookingIntentService $intents): View|RedirectResponse
+    {
+        $coupon = $this->byToken($token);
+        $this->assertUnlocked($request, $coupon);
+
+        if (! $intents->canUse($coupon)) {
+            return redirect()->route('public.coupons.view', $token)
+                ->withErrors(['coupon' => 'This coupon is no longer available for a new booking.']);
+        }
+
+        $types = $intents->eligibleAppointmentTypes($coupon);
+        if ($types->isEmpty()) {
+            return redirect()->route('public.coupons.view', $token)
+                ->withErrors(['coupon' => 'No eligible appointments are currently available through public booking.']);
+        }
+
+        return view('public.coupons.appointments', [
+            'organization' => $coupon->organization,
+            'coupon' => $coupon,
+            'appointmentTypes' => $types,
+            'token' => $token,
+        ]);
+    }
+
+    public function chooseAppointment(Request $request, string $token, AppointmentType $appointmentType, CouponBookingIntentService $intents): RedirectResponse
+    {
+        $coupon = $this->byToken($token);
+        $this->assertUnlocked($request, $coupon);
+
+        if (! $intents->canUse($coupon)) {
+            return redirect()->route('public.coupons.view', $token)
+                ->withErrors(['coupon' => 'This coupon is no longer available for a new booking.']);
+        }
+
+        abort_unless(
+            $intents->eligibleAppointmentTypes($coupon)
+                ->contains(fn (AppointmentType $type): bool => $type->is($appointmentType)),
+            404
+        );
+
+        $intents->select($request, $coupon, $appointmentType);
+
+        return redirect()->route('public.appointment-types.show', [
+            'organizationSlug' => $coupon->organization->slug,
+            'appointmentSlug' => $appointmentType->slug,
+        ], 302, false).'#booking-scheduler';
+    }
+
+    private function assertUnlocked(Request $request, Coupon $coupon): void
+    {
+        abort_unless($request->session()->get('coupon_access.'.$coupon->uuid) === true, 403);
     }
 
     public function unlock(Request $request, string $token): RedirectResponse
