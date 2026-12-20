@@ -153,7 +153,10 @@
      if(currentQuote!==quoteVersion)return;
      if(response.status===410){window.location.reload();return;}
      if(!response.ok)throw new Error(data.message||'Unable to calculate price.');
+     const couponInput=document.getElementById('coupon_code');
+     const retryWithCoupon=Boolean(data.show_pricing&&couponInput.disabled&&couponInput.value.trim());
      renderQuote(data);
+     if(retryWithCoupon)updateQuote();
    }catch(e){if(currentQuote===quoteVersion)total.textContent=e.message;}
  }
  function renderQuote(data){
