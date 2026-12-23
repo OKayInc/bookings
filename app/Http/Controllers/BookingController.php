@@ -13,10 +13,14 @@ use App\Domain\Bookings\EventAdmissionApprovalService;
 use App\Domain\Conferences\ConferenceMeetingService;
 use App\Domain\Tickets\TicketEventService;
 use App\Enums\ContractReviewStatus;
+use App\Enums\BookingStatus;
+use App\Enums\BookingPaymentStatus;
 use App\Enums\ResourceConfirmationStatus;
 use App\Enums\EventAdmissionApprovalStatus;
 use App\Exceptions\BookingRestorationException;
 use App\Models\Booking;
+use App\Models\Appointment;
+use App\Models\AppointmentType;
 use App\Models\BookingContractFile;
 use App\Models\BookingAnswerFile;
 use App\Models\BookingContractSubmission;
@@ -32,6 +36,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Carbon\CarbonImmutable;
 use App\Rules\IanaTimezone;
@@ -39,18 +44,76 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BookingController extends Controller
 {
-    public function index(OrganizationContext $context): View
+    public function index(Request $request, OrganizationContext $context): View
     {
         $organization = $context->organization();
         $this->authorize('manageScheduling', $organization);
 
-        $bookings = $organization->bookings()
-            ->with(['appointmentType', 'appointment'])
-            ->withCount(['scheduleProposals as schedule_warning_count' => fn ($query) => $query->where('warning_active', true)])
-            ->latest()
-            ->paginate(50);
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:200'],
+            'appointment_type' => ['nullable', 'uuid'],
+            'status' => ['nullable', Rule::enum(BookingStatus::class)],
+            'payment_status' => ['nullable', Rule::enum(BookingPaymentStatus::class)],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', ...($request->filled('date_from') ? ['after_or_equal:date_from'] : [])],
+            'sort' => ['nullable', Rule::in(['reference', 'appointment', 'client', 'date', 'status', 'payment', 'attendees'])],
+            'direction' => ['nullable', Rule::in(['asc', 'desc'])],
+        ]);
+        $filters['q'] = trim($filters['q'] ?? '');
+        $sort = $filters['sort'] ?? 'date';
+        $direction = $filters['direction'] ?? ($sort === 'date' ? 'desc' : 'asc');
+        $filters['sort'] = $sort;
+        $filters['direction'] = $direction;
 
-        return view('bookings.index', compact('bookings'));
+        $query = $organization->bookings()
+            ->with(['appointmentType', 'appointment'])
+            ->withCount(['scheduleProposals as schedule_warning_count' => fn ($query) => $query->where('warning_active', true)]);
+
+        if ($filters['q'] !== '') {
+            // Treat LIKE wildcards as literal characters in customer searches.
+            $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $filters['q']).'%';
+            $query->where(function ($search) use ($pattern): void {
+                $search->whereRaw("bookings.reference LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("CONCAT(bookings.first_name, ' ', bookings.last_name) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("bookings.email LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("bookings.phone LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereHas('appointmentType', fn ($type) => $type->whereRaw("name LIKE ? ESCAPE '!'", [$pattern]));
+            });
+        }
+        if (! empty($filters['appointment_type'])) {
+            $query->whereHas('appointmentType', fn ($type) => $type->whereUuid($filters['appointment_type']));
+        }
+        foreach (['status', 'payment_status'] as $field) {
+            if (! empty($filters[$field])) {
+                $query->where('bookings.'.$field, $filters[$field]);
+            }
+        }
+        if (! empty($filters['date_from']) || ! empty($filters['date_to'])) {
+            $query->whereHas('appointment', function ($appointment) use ($filters, $organization): void {
+                if (! empty($filters['date_from'])) {
+                    $appointment->where('starts_at_utc', '>=', CarbonImmutable::parse($filters['date_from'], $organization->timezone)->startOfDay()->utc());
+                }
+                if (! empty($filters['date_to'])) {
+                    // Next local midnight includes the entire end date, including DST changes.
+                    $appointment->where('starts_at_utc', '<', CarbonImmutable::parse($filters['date_to'], $organization->timezone)->startOfDay()->addDay()->utc());
+                }
+            });
+        }
+
+        match ($sort) {
+            'date' => $query->orderBy(Appointment::select('starts_at_utc')->whereColumn('appointments.id', 'bookings.appointment_id'), $direction),
+            'appointment' => $query->orderBy(AppointmentType::select('name')->whereColumn('appointment_types.id', 'bookings.appointment_type_id'), $direction),
+            'client' => $query->orderBy('bookings.first_name', $direction)->orderBy('bookings.last_name', $direction),
+            'reference' => $query->orderBy('bookings.reference', $direction),
+            'status' => $query->orderBy('bookings.status', $direction),
+            'payment' => $query->orderBy('bookings.payment_status', $direction),
+            'attendees' => $query->orderBy('bookings.attendee_count', $direction),
+        };
+        // A unique tie-breaker keeps pagination stable when several rows share a value.
+        $bookings = $query->orderBy('bookings.id', 'desc')->paginate(50)->appends($filters);
+        $appointmentTypes = $organization->appointmentTypes()->orderBy('name')->get(['id', 'name']);
+
+        return view('bookings.index', compact('bookings', 'organization', 'appointmentTypes', 'filters', 'sort', 'direction'));
     }
 
     public function show(Request $request, Booking $booking, OrganizationContext $context): View
@@ -417,3 +480,4 @@ class BookingController extends Controller
         abort_unless(hash_equals($booking->organization_id, $context->organization()->getKey()), 404);
     }
 }
+
