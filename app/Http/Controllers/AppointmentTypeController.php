@@ -47,16 +47,70 @@ use Illuminate\View\View;
 
 class AppointmentTypeController extends Controller
 {
-    public function index(OrganizationContext $context, AppointmentTypeSummaryService $summary): View
+    public function index(\Illuminate\Http\Request $request, OrganizationContext $context, AppointmentTypeSummaryService $summary): View
     {
-        $appointmentTypes = $context->organization()->appointmentTypes()
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:200'],
+            'status' => ['nullable', 'in:active,inactive'],
+            'visibility' => ['nullable', \Illuminate\Validation\Rule::enum(AppointmentVisibility::class)],
+            'attendance' => ['nullable', \Illuminate\Validation\Rule::enum(AttendanceMode::class)],
+            'contract' => ['nullable', 'in:attached,none'],
+            'sort' => ['nullable', 'in:name,access,duration,price,attendance,resources,contract,status'],
+            'direction' => ['nullable', 'in:asc,desc'],
+        ]);
+        $filters['q'] = trim($filters['q'] ?? '');
+        $sort = $filters['sort'] ?? 'name';
+        $direction = $filters['direction'] ?? 'asc';
+        $filters['sort'] = $sort;
+        $filters['direction'] = $direction;
+        $query = $context->organization()->appointmentTypes()
             ->with(['organization', 'resources'])
             ->withCount(['resources', 'bookings'])
-            ->withExists(['contractTemplate as has_contract'])
-            ->orderBy('name')
-            ->get();
+            ->withExists(['contractTemplate as has_contract']);
+        if ($filters['q'] !== '') {
+            $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $filters['q']).'%';
+            $query->where(function ($search) use ($pattern): void {
+                $search->whereRaw("name LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("slug LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("description LIKE ? ESCAPE '!'", [$pattern]);
+            });
+        }
+        if (! empty($filters['status'])) {
+            $query->where('is_active', $filters['status'] === 'active');
+        }
+        foreach (['visibility' => 'visibility', 'attendance' => 'attendance_mode'] as $filter => $column) {
+            if (! empty($filters[$filter])) {
+                $query->where($column, $filters[$filter]);
+            }
+        }
+        if (! empty($filters['contract'])) {
+            $filters['contract'] === 'attached' ? $query->has('contractTemplate') : $query->doesntHave('contractTemplate');
+        }
 
-        return view('appointment-types.index', compact('appointmentTypes', 'summary'));
+        // Preserve the existing fully loaded list. Mixed pricing/duration descriptions
+        // sort naturally by their displayed text, rather than comparing unlike units.
+        $appointmentTypes = $query->orderBy('name')->orderBy('id')->get();
+        $keys = [];
+        foreach ($appointmentTypes as $type) {
+            $keys[$type->uuid] = match ($sort) {
+                'name' => $type->name,
+                'access' => str_replace('_', ' ', $type->visibility->value),
+                'duration' => $summary->duration($type),
+                'price' => $summary->pricing($type),
+                'attendance' => $type->capacity,
+                'resources' => $type->resources_count,
+                'contract' => $type->has_contract ? 'Attached' : 'None',
+                'status' => $type->is_active ? 'Active' : 'Inactive',
+            };
+        }
+        $appointmentTypes = $appointmentTypes->sort(function ($left, $right) use ($keys, $direction): int {
+            $comparison = strnatcasecmp((string) $keys[$left->uuid], (string) $keys[$right->uuid]);
+            return ($direction === 'desc' ? -$comparison : $comparison)
+                ?: strnatcasecmp($left->name, $right->name)
+                ?: strcmp($left->uuid, $right->uuid);
+        })->values();
+
+        return view('appointment-types.index', compact('appointmentTypes', 'summary', 'filters', 'sort', 'direction'));
     }
 
     public function create(OrganizationContext $context): View
