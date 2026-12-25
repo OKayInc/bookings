@@ -21,7 +21,7 @@
     <div class="alert alert-danger no-print">{{ $errors->first('coupon') }}</div>
 @endif
 <div class="text-end mb-3 no-print">
-    <button class="btn btn-primary" type="button" onclick="window.print()">Print</button>
+    @include('coupons.print-options')
 </div>
 <article class="card coupon-sheet shadow">
     <div class="card-body p-5 text-center">
