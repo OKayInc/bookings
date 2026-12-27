@@ -2,6 +2,7 @@
 
 namespace App\Domain\Bookings;
 
+use App\Domain\Money\MoneyService;
 use App\Enums\BookingStatus;
 use App\Enums\ContractReviewStatus;
 use App\Enums\EmailVerificationMode;
@@ -65,15 +66,7 @@ class BookingWorkflowService
             return BookingStatus::PendingStaffConfirmation;
         }
 
-        $initialOutstanding = $booking->initialOutstandingMinor();
-        if ((int) $booking->initial_payment_due_minor === 0
-            && (int) $booking->price_minor > 0
-            && ! $booking->payment_exempt) {
-            // Compatibility for bookings created before the initial-payment
-            // snapshot existed.
-            $initialOutstanding = $booking->outstandingMinor();
-        }
-        if ($initialOutstanding > 0) {
+        if ($this->initialOutstandingMinor($booking) > 0) {
             return BookingStatus::PendingPayment;
         }
 
@@ -175,6 +168,18 @@ class BookingWorkflowService
             if ($status === BookingStatus::Confirmed) {
                 $this->locations->notifyIfDue($fresh);
             }
+        } elseif ($previous === BookingStatus::PendingStaffConfirmation && $status === BookingStatus::PendingPayment) {
+            // Staff availability is worth notifying even when payment still blocks final confirmation.
+            // Use the same outstanding amount as statusFor(), including legacy payment snapshots.
+            $fresh = $booking->fresh(['appointmentType', 'appointment']);
+            $amount = app(MoneyService::class)->format($this->initialOutstandingMinor($fresh), $fresh->currency);
+            Notification::route('mail', $fresh->email)->notify(new BookingStatusChangedEmail(
+                $fresh,
+                'All required people have confirmed availability for your appointment. '
+                    ."Please don't forget the initial {$amount} deposit/payment. "
+                    .'This is the amount still outstanding. Your booking is awaiting payment. '
+                    .'Use your private booking-management link previously emailed to you to review payment options.',
+            ));
         }
 
         if ($status === BookingStatus::Declined) {
@@ -182,6 +187,18 @@ class BookingWorkflowService
         }
 
         return $status;
+    }
+
+    private function initialOutstandingMinor(Booking $booking): int
+    {
+        if ((int) $booking->initial_payment_due_minor === 0
+            && (int) $booking->price_minor > 0
+            && ! $booking->payment_exempt) {
+            // Compatibility for bookings created before the initial-payment snapshot existed.
+            return $booking->outstandingMinor();
+        }
+
+        return $booking->initialOutstandingMinor();
     }
 
     private function paymentDeadline(Booking $booking): ?\DateTimeInterface

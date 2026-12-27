@@ -27,6 +27,7 @@ use App\Models\ResourceGroup;
 use App\Models\StaffingInvitation;
 use App\Models\StaffingRequest;
 use App\Models\User;
+use App\Notifications\BookingStatusChangedEmail;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -95,6 +96,22 @@ class OnDemandStaffingTest extends TestCase
         $this->assertSame(1, $c['request']->filledCount());
         $this->assertSame(1, $c['request']->vacancies());
         $this->assertSame('action_required', $c['request']->fresh()->status);
+    }
+
+    public function test_required_group_acceptance_notifies_client_even_when_initial_payment_is_due(): void
+    {
+        $c = $this->context(minimum: 1, desired: 2);
+        $c['booking']->update(['price_minor' => 5000, 'initial_payment_due_minor' => 2000]);
+        Notification::fake();
+        $this->service()->respond($this->invitationFor($c, 0), 'accepted');
+        $this->assertSame('pending_payment', $c['booking']->fresh()->status->value);
+        $this->assertSame(1, $c['request']->vacancies());
+        Notification::assertSentOnDemand(BookingStatusChangedEmail::class,
+            fn ($notification, $channels, $notifiable): bool => $notifiable->routes['mail'] === $c['booking']->email
+                && str_contains(implode(' ', $notification->toMail($notifiable)->introLines),
+                    "Please don't forget the initial CAD 20.00 deposit/payment."));
+        $this->service()->respond($this->invitationFor($c, 1), 'accepted');
+        Notification::assertSentOnDemandTimes(BookingStatusChangedEmail::class, 1);
     }
 
     public function test_group_defaults_to_manual_and_membership_does_not_assign_an_appointment_type(): void

@@ -9,6 +9,7 @@ use App\Models\Organization;
 use App\Models\OrganizationContact;
 use App\Models\Resource;
 use App\Notifications\BookingAccessEmail;
+use App\Notifications\BookingStatusChangedEmail;
 use App\Notifications\BookingResourceAssignedEmail;
 use App\Notifications\VerifyBookingEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -44,7 +45,8 @@ class QueuedBookingNotificationTest extends TestCase
         $notifiable = (new AnonymousNotifiable)->route('mail', 'client@example.test');
         $queue = app('queue')->connection('sync');
         $notifications = [new BookingAccessEmail($booking, 'private-token'), new VerifyBookingEmail($booking, 'private-token'),
-            new BookingResourceAssignedEmail($booking, [$resource], 'Staff', 'UTC')];
+            new BookingResourceAssignedEmail($booking, [$resource], 'Staff', 'UTC'),
+            new BookingStatusChangedEmail($booking, "All required people have confirmed availability. Please don't forget the initial CAD 20.00 deposit/payment.")];
         foreach ($notifications as $notification) {
             $job = new SendQueuedNotifications($notifiable, $notification, ['mail']);
             $json = (new ReflectionMethod($queue, 'createPayload'))->invoke($queue, $job, 'notifications');
@@ -53,6 +55,12 @@ class QueuedBookingNotificationTest extends TestCase
             $restored = unserialize(app('encrypter')->decrypt($payload['data']['command']));
             $this->assertTrue($restored->afterCommit);
             $mail = $restored->notification->toMail($notifiable);
+            if ($notification instanceof BookingStatusChangedEmail) {
+                $this->assertSame('notifications', $restored->notification->queue);
+                $this->assertStringContainsString("Please don't forget the initial CAD 20.00 deposit/payment.", implode(' ', $mail->introLines));
+                $this->assertStringContainsString($booking->reference, $mail->subject);
+                continue;
+            }
             $this->assertStringContainsString($booking->uuid, $mail->actionUrl);
             if ($notification instanceof BookingResourceAssignedEmail) {
                 $this->assertStringContainsString('Assigned host', implode(' ', $mail->introLines));
