@@ -9,7 +9,7 @@
         "scheduling",
         "blade"
     ],
-    "license": "MIT",
+    "license": "GPL-3.0-only",
     "require": {
         "azuyalabs/yasumi": "^2.11",
         "ext-mbstring": "*",

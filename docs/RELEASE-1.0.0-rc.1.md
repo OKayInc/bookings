@@ -67,8 +67,8 @@ local Redis/MariaDB behavior noted above.
   `.env`/`APP_KEY` in isolation; verify representative existing bookings and encrypted settings.
 - [ ] Confirm scheduler, all queue names, failed-job monitoring, and OPcache/worker restarts
   on the deployment host.
-- [ ] Resolve the existing license mismatch: `LICENSE` contains GPL v3 while
-  `composer.json` declares MIT. License choice requires the owner's decision.
+- [x] Confirm GPL v3 licensing: `composer.json` declares `GPL-3.0-only`, matching
+  the existing GPL v3 `LICENSE`, as confirmed by the owner.
 - [ ] Complete 1–2 weeks of fixes-only observation with no unresolved booking conflicts,
   incorrect charges, missing confirmations, or tenant-access problems.
 
