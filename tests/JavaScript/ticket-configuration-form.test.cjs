@@ -66,6 +66,15 @@ function ticketForm({ enabled = true, attendance = 'single', duration = 'variabl
     const add = control();
     const elements = {
         ticketing_enabled: ticketing,
+        private_event_enabled: control(),
+        location_disclosure_mode: control('public'),
+        'location-disclosure-hours-field': section(),
+        'event-location-settings': section(),
+        'physical-event-location-field': section(),
+        'online-event-location-help': {},
+        is_online: control(),
+        event_date: control(),
+        event_time: control(),
         'ticketing-fields': section(),
         ticket_seating_scheme: scheme,
         ticket_seat_optional: optional,
@@ -88,7 +97,7 @@ function ticketForm({ enabled = true, attendance = 'single', duration = 'variabl
     const source = fs.readFileSync(path.join(__dirname, '../../resources/views/appointment-types/partials/form.blade.php'), 'utf8');
     const script = [...source.matchAll(/<script>\s*([\s\S]*?)<\/script>/g)]
         .map(match => match[1])
-        .find(candidate => candidate.includes("document.getElementById('ticketing_enabled')"));
+        .find(candidate => candidate.includes("const enabled = document.getElementById('ticketing_enabled')"));
     vm.runInNewContext(script, { document, Event });
 
     return {

@@ -35,10 +35,10 @@ function checkout({ sourceConditional = false, targetConditional = false, attend
     const target = makeQuestion('q2', '4', [{ boolean_operator: 'and', comparison_operator: '>=', operand_type: attendeeRule ? 'attendee_count' : 'question', source_question_uuid: 'q1' }], targetConditional);
     const elements = [choice, source, target], handlers = {};
     const form = { dataset: { attendeeCount }, addEventListener(name, fn) { handlers[name] = fn; } };
-    const total = {}, lines = {};
+    const total = {}, lines = {}, coupon = { value: '' };
     const document = {
         querySelector() { return form; }, querySelectorAll() { return elements; },
-        getElementById(id) { return id === 'questionnaire-total' ? total : lines; },
+        getElementById(id) { return id === 'coupon_code' ? coupon : id === 'questionnaire-total' ? total : lines; },
         createElement() { return { textContent: '', get innerHTML() { return this.textContent; } }; },
     };
     class FormData {
@@ -49,6 +49,7 @@ function checkout({ sourceConditional = false, targetConditional = false, attend
     }
     const file = fs.readFileSync(path.join(__dirname, '../../resources/views/public/bookings/details.blade.php'), 'utf8');
     const script = file.match(/<script>\s*([\s\S]*?)<\/script>/)[1]
+        .replace('@json($initialQuotePayload ?? null)', 'null')
         .replace(/@json\(route\('public\.booking-holds\.quote',\$holdToken\)\)/g, '"/quote"');
     vm.runInNewContext(script, {
         document, FormData, File: class {}, NumericQuestionConstraints: engine, QuestionVisibility: visibility,

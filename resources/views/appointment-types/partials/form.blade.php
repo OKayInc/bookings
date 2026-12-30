@@ -1084,7 +1084,8 @@
     }
 
     function sync() {
-        const paid = pricing.value !== 'free' && pricing.value !== '';
+        const paidEquipment = equipmentPricing.some((select, index) => equipmentSelectors[index].checked && select.value !== 'free');
+        const paid = (pricing.value !== 'free' && pricing.value !== '') || paidEquipment;
         state(document.getElementById('payment-collection-section'), paid);
         policy.style.display = paid ? 'block' : 'none';
         freeHelp.style.display = paid ? 'none' : 'block';

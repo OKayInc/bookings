@@ -1,5 +1,6 @@
 # Verification
 
-This is the M2 package. See `VERIFICATION-M2.md` for the current verification report and runtime commands.
+Current release candidate: [1.0.0-rc.1 verification and remaining gates](RELEASE-1.0.0-rc.1.md).
 
-The historical M1 revision notes remain in the `CHANGES-M1-*.md` files.
+Run the complete checks described in [TESTING.md](TESTING.md). Historical
+`VERIFICATION-M*` reports cover individual milestones and do not certify the current release.
