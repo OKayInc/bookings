@@ -127,7 +127,7 @@ class ReplacementResourceTest extends TestCase
         $this->assertSame('Photographer', $held->pivot->replacement_group);
     }
 
-    public function test_hold_snapshots_every_available_replacement_candidate(): void
+    public function test_hold_reserves_one_random_unmanaged_resource(): void
     {
         [$type, $first, $second] = $this->scheduledReplacementType();
 
@@ -139,7 +139,8 @@ class ReplacementResourceTest extends TestCase
             10,
         );
 
-        $this->assertEqualsCanonicalizing([$first->uuid, $second->uuid], $lease->hold->resources->pluck('uuid')->all());
+        $this->assertCount(1, $lease->hold->resources);
+        $this->assertContains($lease->hold->resources->first()->uuid, [$first->uuid, $second->uuid]);
         foreach ($lease->hold->resources as $resource) {
             $this->assertTrue((bool) $resource->pivot->is_required);
             $this->assertSame('Photographer', $resource->pivot->replacement_group);
@@ -208,6 +209,164 @@ class ReplacementResourceTest extends TestCase
         }
 
         $this->assertSame('declined', $booking->fresh()->status->value);
+    }
+
+    public function test_only_an_active_member_account_can_approve_a_physical_resource(): void
+    {
+        [$owner, $organization] = $this->ownerContext();
+        $this->actingAs($owner)->withSession(['active_organization_uuid' => $organization->uuid]);
+        $data = ['name' => 'Chair', 'type' => 'equipment', 'is_active' => '1'];
+        $this->post(route('resources.store'), $data + ['responsible_user_uuid' => User::factory()->create()->uuid])
+            ->assertSessionHasErrors('responsible_user_uuid');
+        $this->post(route('resources.store'), $data + ['responsible_user_uuid' => $owner->uuid])
+            ->assertRedirect(route('resources.index'));
+        $chair = Resource::where('name', 'Chair')->sole();
+        $this->assertNull($chair->person_id);
+        $this->assertTrue($chair->responsibleUser->is($owner));
+        $this->get(route('resources.edit', $chair))->assertOk()->assertSee('responsible_user_uuid');
+        $this->put(route('resources.update', $chair), $data + ['responsible_user_uuid' => ''])->assertSessionHasNoErrors();
+        $this->assertNull($chair->fresh()->responsible_user_id);
+    }
+
+    private function manager(Organization $organization): User
+    {
+        $user = User::factory()->create();
+        OrganizationMembership::create([
+            'organization_id' => $organization->getKey(), 'person_id' => $user->person_id,
+            'role' => MembershipRole::Employee, 'status' => MembershipStatus::Active,
+        ]);
+
+        return $user;
+    }
+
+    private function reserve(AppointmentType $type): Booking
+    {
+        $lease = app(BookingHoldService::class)->acquire(
+            $type->fresh(['organization', 'resources']),
+            CarbonImmutable::parse('2026-08-31 10:00', 'America/Toronto')->utc(), 60, 'America/Toronto',
+        );
+
+        return app(\App\Domain\Bookings\BookingCreationService::class)->createFromHold($lease->token, [
+            'first_name' => 'Salon', 'last_name' => 'Client', 'email' => 'salon@example.test',
+        ])->booking->fresh();
+    }
+
+    public function test_automatic_selection_excludes_managed_resources_and_sends_no_requests(): void
+    {
+        Notification::fake();
+        [$type, $managed, $free] = $this->scheduledReplacementType();
+        $managed->update(['responsible_user_id' => $this->manager($type->organization)->getKey()]);
+        $other = $this->resource($type->organization, 'Third chair');
+        $this->attachReplacementGroup($type, [$other]);
+        $booking = $this->reserve($type);
+        $this->assertSame('confirmed', $booking->status->value);
+        $this->assertContains($booking->appointment->resources->sole()->uuid, [$free->uuid, $other->uuid]);
+        $this->assertCount(0, $booking->resourceConfirmations);
+        Notification::assertSentOnDemandTimes(\App\Notifications\StaffConfirmationRequestEmail::class, 0);
+    }
+
+    public function test_individual_approval_is_independent_of_employee_confirmation_and_uses_account_email(): void
+    {
+        Notification::fake();
+        [$type, $chair, $other] = $this->scheduledReplacementType();
+        $manager = $this->manager($type->organization);
+        $chair->update(['responsible_user_id' => $manager->getKey()]);
+        $type->resources()->detach($other->getKey());
+        $type->resources()->updateExistingPivot($chair->getKey(), [
+            'replacement_group' => null, 'requirement_mode' => 'required',
+        ]);
+        $staff = $this->resource($type->organization, 'Stylist', $manager);
+        $type->resources()->attach($staff->getKey(), ['is_required' => true, 'requirement_mode' => 'required']);
+        $booking = $this->reserve($type);
+        $this->assertFalse($booking->requires_resource_confirmation);
+        $this->assertSame('pending_staff_confirmation', $booking->status->value);
+        $request = $booking->resourceConfirmations->sole();
+        $this->assertTrue($request->resource->is($chair));
+        Notification::assertSentOnDemand(\App\Notifications\StaffConfirmationRequestEmail::class,
+            fn ($mail, $channels, $recipient) => $recipient->routes['mail'] === $manager->email
+                && str_contains($mail->toMail($recipient)->subject, $chair->name));
+        app(ResourceConfirmationService::class)->respond($request, ResourceConfirmationStatus::Declined, null);
+        $this->assertSame('declined', app(BookingWorkflowService::class)->refreshStatus($booking->fresh())->value);
+    }
+
+    public function test_same_manager_receives_separate_requests_and_first_acceptance_wins(): void
+    {
+        Notification::fake();
+        [$type, $first, $second] = $this->scheduledReplacementType();
+        $manager = $this->manager($type->organization);
+        foreach ([$first, $second] as $chair) {
+            $chair->update(['responsible_user_id' => $manager->getKey()]);
+        }
+        $booking = $this->reserve($type);
+        $this->assertSame('pending_staff_confirmation', $booking->status->value);
+        app(BookingWorkflowService::class)->refreshStatus($booking->fresh());
+        Notification::assertSentOnDemandTimes(\App\Notifications\StaffConfirmationRequestEmail::class, 2);
+        [$winner, $late] = $booking->resourceConfirmations->all();
+        $service = app(ResourceConfirmationService::class);
+        $service->respond($winner, ResourceConfirmationStatus::Accepted, null);
+        $this->assertSame('confirmed', app(BookingWorkflowService::class)->refreshStatus($booking->fresh())->value);
+        $this->assertTrue($booking->appointment->resources->sole()->is($winner->resource));
+        $this->assertSame(ResourceConfirmationStatus::Superseded, $late->fresh()->status);
+        $this->expectException(\RuntimeException::class);
+        $service->respond($late, ResourceConfirmationStatus::Accepted, null);
+    }
+
+    public function test_all_managers_must_decline_to_fail_a_group(): void
+    {
+        Notification::fake();
+        [$type, $first, $second] = $this->scheduledReplacementType();
+        foreach ([$first, $second] as $chair) {
+            $chair->update(['responsible_user_id' => $this->manager($type->organization)->getKey()]);
+        }
+        $booking = $this->reserve($type);
+        [$one, $two] = $booking->resourceConfirmations->all();
+        $this->assertNotSame($one->person_id, $two->person_id);
+        $service = app(ResourceConfirmationService::class);
+        $service->respond($one, ResourceConfirmationStatus::Declined, null);
+        $this->assertSame('pending_staff_confirmation', app(BookingWorkflowService::class)->refreshStatus($booking->fresh())->value);
+        $service->respond($two, ResourceConfirmationStatus::Declined, null);
+        $this->assertSame('declined', app(BookingWorkflowService::class)->refreshStatus($booking->fresh())->value);
+    }
+
+    public function test_busy_unmanaged_chair_falls_back_to_managed_chair_then_rescheduling_reselects(): void
+    {
+        Notification::fake();
+        [$type, $managed, $automatic] = $this->scheduledReplacementType();
+        $managed->update(['responsible_user_id' => $this->manager($type->organization)->getKey()]);
+        $start = CarbonImmutable::parse('2026-08-31 10:00', 'America/Toronto')->utc();
+        $busy = Appointment::create([
+            'organization_id' => $type->organization_id, 'appointment_type_id' => $type->getKey(),
+            'starts_at_utc' => $start, 'ends_at_utc' => $start->addHour(),
+            'blocked_starts_at_utc' => $start, 'blocked_ends_at_utc' => $start->addHour(),
+            'scheduling_timezone' => 'America/Toronto', 'duration_value' => 60,
+            'capacity' => 1, 'status' => 'scheduled',
+        ]);
+        $busy->resources()->attach($automatic->getKey(), ['is_required' => true]);
+        $booking = $this->reserve($type);
+        $this->assertTrue($booking->resourceConfirmations->sole()->resource->is($managed));
+        $lease = app(BookingHoldService::class)->acquire($type, $start->addHour(), 60, 'America/Toronto');
+        $moved = app(\App\Domain\Bookings\BookingRescheduleService::class)->applyFromHold($booking, $lease->token, false);
+        $this->assertTrue($moved->appointment->resources->sole()->is($automatic));
+        $this->assertCount(0, $moved->resourceConfirmations);
+        $this->assertSame('confirmed', $moved->status->value);
+        Notification::assertSentOnDemandTimes(\App\Notifications\StaffConfirmationRequestEmail::class, 1);
+    }
+
+    public function test_new_manager_does_not_change_an_existing_individual_reservation(): void
+    {
+        Notification::fake();
+        [$type, $room, $other] = $this->scheduledReplacementType();
+        $type->resources()->detach($other->getKey());
+        $type->resources()->updateExistingPivot($room->getKey(), [
+            'replacement_group' => null, 'requirement_mode' => 'required',
+        ]);
+        $room->update(['type' => 'room']);
+        $booking = $this->reserve($type);
+        $this->assertTrue($booking->appointment->resources->sole()->is($room));
+        $room->update(['responsible_user_id' => $this->manager($type->organization)->getKey()]);
+        $this->assertSame('confirmed', app(BookingWorkflowService::class)->refreshStatus($booking->fresh())->value);
+        $this->assertCount(0, $booking->resourceConfirmations);
+        Notification::assertSentOnDemandTimes(\App\Notifications\StaffConfirmationRequestEmail::class, 0);
     }
 
     private function scheduledReplacementType(): array

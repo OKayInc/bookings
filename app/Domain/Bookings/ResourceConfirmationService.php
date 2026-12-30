@@ -7,6 +7,9 @@ use App\Enums\ResourceConfirmationStatus;
 use App\Models\Appointment;
 use App\Models\Booking;
 use App\Models\ResourceConfirmation;
+use App\Models\Resource;
+use App\Models\User;
+use App\Enums\MembershipStatus;
 use App\Notifications\StaffConfirmationRequestEmail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -26,7 +29,11 @@ class ResourceConfirmationService
             if (in_array($resource->getKey(), $staffingResources, true)) {
                 continue;
             }
-            if ($resource->person_id === null || $resource->person === null) {
+            if ($resource->type === 'person') {
+                if (! $booking->requires_resource_confirmation || ! $resource->person) {
+                    continue;
+                }
+            } elseif ($resource->pivot->responsible_user_id === null) {
                 continue;
             }
 
@@ -38,6 +45,10 @@ class ResourceConfirmationService
                 continue;
             }
 
+            $recipient = $resource->type === 'person'
+                ? $resource->person
+                : $this->activeResponsibleUser($resource, $resource->pivot->responsible_user_id);
+            $email = $resource->type === 'person' ? $recipient->primary_email : $recipient->email;
             $token = Str::random(64);
             $replacementGroup = Str::squish((string) ($resource->pivot->replacement_group ?? '')) ?: null;
             $alreadySatisfied = $replacementGroup !== null && ResourceConfirmation::query()
@@ -50,7 +61,7 @@ class ResourceConfirmationService
                 'booking_id' => $booking->getKey(),
                 'appointment_id' => $booking->appointment_id,
                 'resource_id' => $resource->getKey(),
-                'person_id' => $resource->person_id,
+                'person_id' => $resource->type === 'person' ? $resource->person_id : $recipient->person_id,
                 'is_required' => (bool) $resource->pivot->is_required,
                 'replacement_group' => $replacementGroup,
                 'status' => $alreadySatisfied
@@ -59,12 +70,26 @@ class ResourceConfirmationService
                 'response_token_hash' => hash('sha256', $token, true),
             ]);
 
-            if (! $alreadySatisfied && $resource->person->primary_email) {
-                Notification::route('mail', $resource->person->primary_email)
+            if (! $alreadySatisfied && $email) {
+                Notification::route('mail', $email)
                     ->notify(new StaffConfirmationRequestEmail($confirmation->load(['booking.appointmentType', 'booking.appointment', 'resource']), $token));
                 $confirmation->update(['notification_sent_at_utc' => now('UTC')]);
             }
         }
+    }
+
+    private function activeResponsibleUser(Resource $resource, string $id): User
+    {
+        $user = User::query()->whereKey($id)
+            ->whereHas('person.memberships', fn ($query) => $query
+                ->where('organization_id', $resource->organization_id)
+                ->where('status', MembershipStatus::Active->value))
+            ->first();
+        if (! $user) {
+            throw new RuntimeException('The responsible user for '.$resource->name.' is no longer an active member.');
+        }
+
+        return $user;
     }
 
     public function hasRequiredDecline(Booking $booking): bool
@@ -153,6 +178,14 @@ class ResourceConfirmationService
                 throw new RuntimeException('This confirmation has already been answered.');
             }
 
+            if ($locked->resource->type !== 'person') {
+                $userId = $locked->person?->user?->getKey();
+                if (! $userId) {
+                    throw new RuntimeException('This resource no longer has a valid approver.');
+                }
+                $this->activeResponsibleUser($locked->resource, $userId);
+            }
+
             $locked->update([
                 'status' => $status->value,
                 'response_note' => $note ?: null,
@@ -160,6 +193,13 @@ class ResourceConfirmationService
                 'responded_by_person_id' => $respondedBy?->getKey(),
                 'response_token_hash' => hash('sha256', Str::random(64), true),
             ]);
+
+            if ($status === ResourceConfirmationStatus::Declined && $locked->resource->type !== 'person'
+                && (filled($locked->replacement_group) || ! $locked->is_required)) {
+                $appointment->resources()->detach($locked->resource_id);
+
+                return $appointment->fresh(['appointmentType.organization', 'resources', 'externalEvents.calendar.connection']);
+            }
 
             if ($status !== ResourceConfirmationStatus::Accepted || blank($locked->replacement_group)) {
                 return null;
@@ -176,7 +216,12 @@ class ResourceConfirmationService
     public function sendReminder(ResourceConfirmation $confirmation): void
     {
         $confirmation->loadMissing(['booking.appointmentType', 'booking.appointment', 'resource', 'person']);
-        if ($confirmation->status !== ResourceConfirmationStatus::Pending || $confirmation->person === null || ! $confirmation->person->primary_email) {
+        $email = $confirmation->person?->primary_email;
+        if ($confirmation->resource->type !== 'person') {
+            $userId = $confirmation->person?->user?->getKey();
+            $email = $userId ? $this->activeResponsibleUser($confirmation->resource, $userId)->email : null;
+        }
+        if ($confirmation->status !== ResourceConfirmationStatus::Pending || ! $email) {
             throw new RuntimeException('Only pending staff confirmations can be reminded.');
         }
 
@@ -185,7 +230,7 @@ class ResourceConfirmationService
             'response_token_hash' => hash('sha256', $token, true),
             'notification_sent_at_utc' => now('UTC'),
         ]);
-        Notification::route('mail', $confirmation->person->primary_email)
+        Notification::route('mail', $email)
             ->notify(new StaffConfirmationRequestEmail($confirmation, $token, true));
     }
 

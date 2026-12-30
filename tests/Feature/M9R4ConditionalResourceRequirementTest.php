@@ -79,7 +79,7 @@ class M9R4ConditionalResourceRequirementTest extends TestCase
         $this->assertFalse((bool) $type->fresh('resources')->resources->firstWhere('uuid', $first->uuid)->pivot->is_required);
     }
 
-    public function test_yes_promotes_every_available_one_of_n_candidate_on_the_booking_snapshot(): void
+    public function test_yes_assigns_one_automatic_one_of_n_candidate_on_the_booking_snapshot(): void
     {
         [, $organization, $type] = $this->context();
         $first = $this->optionalResource($organization, $type, 'Video recorder A');
@@ -100,7 +100,8 @@ class M9R4ConditionalResourceRequirementTest extends TestCase
 
         $booking = Booking::query()->firstOrFail();
         $resources = $booking->appointment->fresh('resources')->resources;
-        $this->assertEqualsCanonicalizing([$first->uuid, $second->uuid], $resources->pluck('uuid')->all());
+        $this->assertCount(1, $resources);
+        $this->assertContains($resources->first()->uuid, [$first->uuid, $second->uuid]);
         foreach ($resources as $resource) {
             $this->assertTrue((bool) $resource->pivot->is_required);
             $this->assertSame('Video', $resource->pivot->replacement_group);

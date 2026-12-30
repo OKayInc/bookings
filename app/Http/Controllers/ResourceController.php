@@ -111,6 +111,7 @@ class ResourceController extends Controller
             $resource = Resource::create([
                 'organization_id' => $organization->getKey(),
                 'person_id' => $personKey,
+                'responsible_user_id' => $this->responsibleUserKey($data, $organization),
                 'name' => $data['name'],
                 'type' => $data['type'],
                 'inventory_quantity' => $quantityEnabled ? (int) $data['inventory_quantity'] : 1,
@@ -242,6 +243,7 @@ class ResourceController extends Controller
             Resource::query()->whereKey($resource->getKey())->lockForUpdate()->firstOrFail();
             $resource->update([
                 'person_id' => $personKey,
+                'responsible_user_id' => $this->responsibleUserKey($data, $organization),
                 'name' => $data['name'],
                 'type' => $data['type'],
                 'inventory_quantity' => $quantityEnabled ? (int) $data['inventory_quantity'] : 1,
@@ -478,6 +480,23 @@ class ResourceController extends Controller
         foreach (array_unique(array_merge($previous, array_keys($sync))) as $organizationId) {
             app(\App\Domain\Configuration\ConfigurationCache::class)->invalidateAfterCommit($organizationId);
         }
+    }
+
+    private function responsibleUserKey(array $data, Organization $organization): ?string
+    {
+        if ($data['type'] === 'person' || empty($data['responsible_user_uuid'])) {
+            return null;
+        }
+
+        $user = \App\Models\User::whereUuid($data['responsible_user_uuid'])->first();
+        if (! $user || ! $organization->memberships()->where('person_id', $user->person_id)
+            ->where('status', MembershipStatus::Active->value)->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'responsible_user_uuid' => 'Select an active member of this organization with a user account.',
+            ]);
+        }
+
+        return $user->getKey();
     }
 
     private function personKey(array $data, Organization $organization): mixed

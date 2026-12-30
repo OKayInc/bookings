@@ -84,7 +84,7 @@ class Appointment extends Model
     {
         return $this->belongsToMany(Resource::class, 'appointment_resources')
             ->using(AvailabilityAllocationPivot::class)
-            ->withPivot('is_required', 'replacement_group', 'quantity_reserved');
+            ->withPivot('is_required', 'replacement_group', 'quantity_reserved', 'responsible_user_id');
     }
 
     public function bookings(): HasMany

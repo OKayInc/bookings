@@ -811,7 +811,7 @@
                 <p class="muted">Create resources first if this appointment requires them.</p>
             @endforelse
         </div>
-        <div class="muted">Required resources must all be available. A replacement group requires at least one available member; all available members are reserved until one confirms. Optional resources are reserved when available but do not block the booking.</div>
+        <div class="muted">Required resources must all be available. For interchangeable non-person resources, one available resource without a responsible user is picked at random first. Otherwise each available candidate’s responsible user gets an email and the first acceptance wins. These requests are independent of employee confirmation. Optional resources are reserved when available but do not block the booking.</div>
     </div>
     <div class="field checkbox-list">
         <label>

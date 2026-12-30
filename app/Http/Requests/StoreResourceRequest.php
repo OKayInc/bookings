@@ -33,6 +33,7 @@ class StoreResourceRequest extends FormRequest
                 'max:'.config('equipment.max_inventory_quantity', 100000),
             ],
             'default_deposit' => ['exclude_if:type,person', 'nullable', new MoneyAmount($currency, allowZero: true)],
+            'responsible_user_uuid' => ['exclude_if:type,person', 'nullable', 'uuid'],
             'person_uuid' => ['exclude_unless:type,person', 'nullable', 'uuid'],
             'timezone' => ['exclude_unless:type,person', 'nullable', new IanaTimezone()],
             'default_requirement' => ['nullable', 'in:required,optional'],

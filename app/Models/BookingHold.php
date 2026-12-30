@@ -72,7 +72,7 @@ class BookingHold extends Model
     {
         return $this->belongsToMany(Resource::class, 'booking_hold_resources', 'booking_hold_id', 'resource_id')
             ->using(AvailabilityAllocationPivot::class)
-            ->withPivot('is_required', 'replacement_group', 'quantity_reserved');
+            ->withPivot('is_required', 'replacement_group', 'quantity_reserved', 'responsible_user_id');
     }
 
     public function isActive(): bool

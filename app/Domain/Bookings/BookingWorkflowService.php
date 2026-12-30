@@ -51,7 +51,7 @@ class BookingWorkflowService
             }
         }
 
-        if ($booking->requires_resource_confirmation) {
+        if ($booking->requires_resource_confirmation || $booking->resourceConfirmations->isNotEmpty()) {
             if ($this->confirmations->hasRequiredDecline($booking)) {
                 return BookingStatus::Declined;
             }
@@ -122,7 +122,8 @@ class BookingWorkflowService
             app(\App\Domain\Staffing\StaffingService::class)->activateForBooking($booking);
         }
 
-        if ($prerequisitesReady && $booking->requires_resource_confirmation) {
+        if ($prerequisitesReady && ($booking->requires_resource_confirmation
+            || $booking->appointment->resources->contains(fn ($resource) => $resource->pivot->responsible_user_id !== null))) {
             $this->confirmations->ensureForBooking($booking);
             $booking->unsetRelation('resourceConfirmations');
         }

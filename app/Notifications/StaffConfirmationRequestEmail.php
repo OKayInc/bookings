@@ -35,11 +35,24 @@ class StaffConfirmationRequestEmail extends Notification implements ShouldQueue,
             ? 'One confirmation from the “'.$this->confirmation->replacement_group.'” replacement group is required'
             : ($this->confirmation->is_required ? 'Your confirmation is required' : 'You are an optional resource');
 
+        $asset = $this->confirmation->resource->type !== 'person';
+        if ($asset) {
+            $requirement = 'Please confirm availability of '.$this->confirmation->resource->name;
+        }
+
         $message = (new MailMessage)
-            ->subject(($this->reminder ? 'Reminder: ' : '').'Appointment confirmation required')
+            ->subject(($this->reminder ? 'Reminder: ' : '').($asset
+                ? 'Availability request for '.$this->confirmation->resource->name
+                : 'Appointment confirmation required'))
             ->greeting('Hello,')
             ->line($requirement.' for '.$booking->appointmentType->name.'.')
             ->line('Booking reference: '.$booking->reference);
+        if ($asset) {
+            $message->line('Only the resource is being reserved. Your personal calendar stays free.');
+            if ($this->confirmation->replacement_group) {
+                $message->line('The first acceptance in this group reserves that resource and releases the others.');
+            }
+        }
         if ($booking->appointment->ticketing_enabled) {
             $message
                 ->line('Doors open: '.$start.' ('.$booking->appointment->scheduling_timezone.')')

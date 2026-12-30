@@ -51,6 +51,18 @@ class ResourceRequirementService
             ->groupBy(fn (Resource $resource): string => $this->replacementGroupKey($resource));
     }
 
+    /** Select only after availability filtering. Employee groups retain their confirmation workflow. */
+    public function replacementCandidates(Collection $available, bool $fromHold = false): Collection
+    {
+        $automatic = $available->filter(function (Resource $resource) use ($fromHold): bool {
+            $assignment = $fromHold ? $resource->pivot : $resource;
+
+            return $resource->type !== 'person' && $assignment->responsible_user_id === null;
+        });
+
+        return $automatic->isEmpty() ? $available : $automatic->random(1);
+    }
+
     public function isReplacement(Resource $resource): bool
     {
         return $this->modeFor($resource) === ResourceRequirementMode::Replacement

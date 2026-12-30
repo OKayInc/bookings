@@ -282,7 +282,19 @@ class ConditionalResourceRequirementService
             if ($heldResources->isEmpty()) {
                 throw new RuntimeException('The selected time no longer has an available resource in the “'.$rule->group_name.'” group.');
             }
-            $resourcesToPromote = $heldResources;
+            // An existing group session may already have a winner. Keep that allocation.
+            $assigned = $heldResources->filter(fn (Resource $r): bool =>
+                $r->pivot->replacement_group === $rule->group_name
+            );
+            $resourcesToPromote = $assigned->isNotEmpty()
+                ? $assigned : $this->requirements->replacementCandidates($heldResources, true);
+            $unused = $heldResources->diff($resourcesToPromote)->modelKeys();
+            if ($unused !== []) {
+                $hold->resources()->detach($unused);
+                if ($hold->appointment_id !== null) {
+                    $hold->appointment()->firstOrFail()->resources()->detach($unused);
+                }
+            }
             $replacementGroup = $rule->group_name;
         } else {
             if ($heldResources->count() !== $rule->resources->count()) {

@@ -88,23 +88,20 @@ class BookingHoldService
             }
 
             foreach ($this->requirements->replacementGroups($lockedType) as $resources) {
-                $availableInGroup = 0;
                 $replacementGroup = $this->requirements->replacementGroup($resources->first());
-                foreach ($resources as $resource) {
-                    if (! $this->availability->isResourceAvailableAt($resource, $lockedType, $startsAtUtc, $endsAtUtc, true)) {
-                        continue;
-                    }
+                $available = $resources->filter(fn (Resource $resource): bool =>
+                    $this->availability->isResourceAvailableAt($resource, $lockedType, $startsAtUtc, $endsAtUtc, true)
+                );
+                if ($available->isEmpty()) {
+                    throw new RuntimeException('The selected appointment time no longer has an available replacement resource.');
+                }
 
+                foreach ($this->requirements->replacementCandidates($available) as $resource) {
                     $selectedResources[$resource->getKey()] = [
                         'is_required' => true,
                         'replacement_group' => $replacementGroup,
                         'quantity_reserved' => 1,
                     ];
-                    $availableInGroup++;
-                }
-
-                if ($availableInGroup === 0) {
-                    throw new RuntimeException('The selected appointment time no longer has an available replacement resource.');
                 }
             }
 
@@ -117,6 +114,11 @@ class BookingHoldService
                             ? $this->equipmentInventory->requiredQuantity($resource)
                             : 1,
                     ];
+                }
+            }
+            foreach ($lockedType->resources as $resource) {
+                if (isset($selectedResources[$resource->getKey()])) {
+                    $selectedResources[$resource->getKey()]['responsible_user_id'] = $resource->responsible_user_id;
                 }
             }
             $token = Str::random(64);

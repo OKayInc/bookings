@@ -19,6 +19,18 @@
 <input id="default_deposit" name="default_deposit" @disabled(old('type', $resource?->type ?? 'person') === 'person') inputmode="decimal" value="{{ old('default_deposit', $resource?->deposit_amount_minor === null ? '' : app(\App\Domain\Money\MoneyService::class)->decimal((int) $resource->deposit_amount_minor, $organization->currency)) }}" placeholder="0.00">
 <div class="muted">Used when a question assignment has no deposit override. For quantity-tracked equipment, this amount applies to each reserved piece. Leave blank for no default deposit.</div>
 </div>
+<div class="field" id="responsible-user-field" @if($isPersonResource) hidden @endif>
+    <label for="responsible-user">Responsible user (optional)</label>
+    <select id="responsible-user" name="responsible_user_uuid" @disabled($isPersonResource)>
+        <option value="">None — assign automatically</option>
+        @foreach($members as $member)
+            @if($member->user)
+                <option value="{{ $member->user->uuid }}" @selected(old('responsible_user_uuid', $resource?->responsibleUser?->uuid) === $member->user->uuid)>{{ $member->full_name }} — {{ $member->user->email }}</option>
+            @endif
+        @endforeach
+    </select>
+    <div class="muted">This user approves availability by email. Their own calendar stays free. Changes apply to new reservations.</div>
+</div>
 <div class="field" id="resource-person-field" @if(! $isPersonResource) hidden @endif>
 <label>Linked organization member (optional)</label>
 <select id="resource-person" name="person_uuid" @disabled(! $isPersonResource)><option value="">None</option>@foreach($members as $member)<option value="{{ $member->uuid }}" @selected(old('person_uuid', $selectedPersonUuid) === $member->uuid)>{{ $member->full_name }} — {{ $member->user?->email ?: $member->primary_email }} — {{ ucfirst((string) $member->pivot->role) }}</option>@endforeach</select>
@@ -70,6 +82,8 @@
     if (type) {
         const refreshPersonSettings = () => {
             const isPerson = type.value === 'person';
+            document.getElementById('responsible-user-field').hidden = isPerson;
+            document.getElementById('responsible-user').disabled = isPerson;
             [personField, timezoneField, holidayField].forEach(field => {
                 if (field) field.hidden = !isPerson;
             });

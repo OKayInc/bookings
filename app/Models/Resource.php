@@ -17,6 +17,7 @@ class Resource extends Model
     protected $fillable = [
         'organization_id',
         'person_id',
+        'responsible_user_id',
         'type',
         'inventory_quantity',
         'quantity_enabled',
@@ -27,7 +28,7 @@ class Resource extends Model
         'is_required_by_default',
     ];
 
-    protected $hidden = ['id'];
+    protected $hidden = ['id', 'responsible_user_id'];
 
     protected $appends = ['uuid'];
 
@@ -46,6 +47,7 @@ class Resource extends Model
     {
         static::saving(function (Resource $resource): void {
             if (($resource->type ?? 'person') === 'person') {
+                $resource->responsible_user_id = null;
                 $resource->deposit_amount_minor = 0;
 
                 return;
@@ -145,6 +147,11 @@ class Resource extends Model
             'enforce' => (bool) ($shared?->pivot?->enforce_holidays ?? false),
             'region' => $shared?->pivot?->holiday_region,
         ];
+    }
+
+    public function responsibleUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'responsible_user_id');
     }
 
     public function person(): BelongsTo

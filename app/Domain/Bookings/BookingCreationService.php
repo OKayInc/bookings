@@ -401,6 +401,7 @@ class BookingCreationService
                 $resource->getKey() => [
                     'is_required' => (bool) $resource->pivot->is_required,
                     'replacement_group' => $resource->pivot->replacement_group,
+                    'responsible_user_id' => $resource->pivot->responsible_user_id,
                     'quantity_reserved' => (int) ($resource->pivot->quantity_reserved ?? 1),
                 ],
             ])->all(),
