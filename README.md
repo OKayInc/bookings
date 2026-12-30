@@ -1,5 +1,7 @@
 # Appointment.To
 
+**Release candidate: 1.0.0-rc.1** — [release notes and remaining checks](docs/RELEASE-1.0.0-rc.1.md).
+
 > **Flexible appointment scheduling for real businesses — from simple one-to-one bookings to events, rentals, ticketing, questionnaires, payments, resources, customer history, and automation.**
 
 Appointment.To is a multi-tenant appointment and event scheduling platform built for organizations that need more than a basic calendar link.
@@ -883,120 +885,6 @@ Redis is strongly recommended for shared cache/session/queue workloads in a mult
 
 # Installation
 
-The following is intentionally a **basic production-oriented installation outline**, not a copy-and-paste server-hardening guide.
-
-It assumes the installer is comfortable administering Linux, PHP-FPM or Apache PHP, MariaDB, Redis, Composer, Node.js, cron/systemd, TLS, and filesystem permissions.
-
----
-
-## 1. Server Requirements
-
-A typical installation should provide:
-
-- Linux server
-- PHP 8.4 or later
-- Composer 2
-- MariaDB 10.11 or compatible MySQL/MariaDB version
-- Redis
-- Node.js and npm
-- Git
-- Apache or Nginx
-- PHP CLI
-- cron
-- a process supervisor or systemd for queue workers
-
-Common PHP extensions include:
-
-```text
-bcmath
-ctype
-curl
-dom
-fileinfo
-filter
-intl
-json
-mbstring
-openssl
-pdo
-pdo_mysql
-session
-tokenizer
-xml
-zip
-```
-
-Additional extensions may be required by specific Composer dependencies or deployment choices.
-
----
-
-## 2. Clone the Application
-
-```bash
-cd /var/www
-git clone https://github.com/OKayInc/bookings.git appointment
-cd appointment
-```
-
-For a production deployment, check out the desired release, tag, or deployment branch rather than blindly tracking an active development branch.
-
----
-
-## 3. Install PHP Dependencies
-
-```bash
-composer install \
-    --no-dev \
-    --prefer-dist \
-    --optimize-autoloader \
-    --no-interaction
-```
-
-For a development installation:
-
-```bash
-composer install
-```
-
----
-
-## 4. Create the Environment File
-
-```bash
-cp .env.example .env
-```
-
-Review the complete `.env.example` and merge any new variables into an existing production `.env` when upgrading.
-
-Do **not** overwrite an established production `.env` without reviewing the differences.
-
-Generate the Laravel application key for a new installation:
-
-```bash
-php artisan key:generate
-```
-
-All nodes in the same application cluster must use the same `APP_KEY`.
-
----
-
-## 5. Configure the Application URL
-
-Example:
-
-```dotenv
-APP_NAME="Appointment.To"
-APP_ENV=production
-APP_DEBUG=false
-APP_URL=https://appointment.example.com
-```
-
-Never run a public production installation with:
-
-```dotenv
-APP_DEBUG=true
-```
-
----
-
-## 6. Configure MariaDB
+See [Installation and upgrades](docs/INSTALL.md) for current runtime requirements,
+scheduler/queue setup, OPcache restarts, and backup precautions.
+See [Testing](docs/TESTING.md) for the isolated MariaDB and Redis test setup.

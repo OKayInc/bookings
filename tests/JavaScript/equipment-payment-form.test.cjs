@@ -38,6 +38,7 @@ function paymentEditor() {
     const elements = {
         pricing_mode: basePricing,
         'payment-policy-fields': policy,
+        'payment-collection-section': section([collection]),
         'free-payment-help': freeHelp,
         payment_collection_mode: collection,
         'retainer-fields': retainer,
@@ -57,16 +58,25 @@ function paymentEditor() {
         .find(candidate => candidate.includes('equipmentPricing = Array.from'));
     vm.runInNewContext(script, { document });
 
-    return { policy, freeHelp, equipmentSelected };
+    return { policy, freeHelp, equipmentSelected, equipmentPricing, collection };
 }
 
 test('paid equipment exposes payment collection even when the appointment base is free', () => {
     const editor = paymentEditor();
     assert.equal(editor.policy.style.display, 'block');
     assert.equal(editor.freeHelp.style.display, 'none');
+    assert.equal(editor.collection.disabled, false);
 
     editor.equipmentSelected.checked = false;
     editor.equipmentSelected.dispatch('change');
     assert.equal(editor.policy.style.display, 'none');
     assert.equal(editor.freeHelp.style.display, 'block');
+});
+
+test('free equipment does not enable payment collection', () => {
+    const editor = paymentEditor();
+    editor.equipmentPricing.value = 'free';
+    editor.equipmentPricing.dispatch('change');
+    assert.equal(editor.policy.style.display, 'none');
+    assert.equal(editor.collection.disabled, true);
 });

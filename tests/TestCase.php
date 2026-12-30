@@ -7,9 +7,11 @@ use LogicException;
 
 abstract class TestCase extends BaseTestCase
 {
-    protected function setUp(): void
+    protected function refreshApplication()
     {
-        parent::setUp();
+        parent::refreshApplication();
+
+        // Validate before Laravel runs RefreshDatabase and any destructive traits.
 
         $this->guardAgainstUnsafeTestDatabase();
     }
@@ -29,7 +31,7 @@ abstract class TestCase extends BaseTestCase
 
         if (! str_contains($normalized, 'test')) {
             throw new LogicException(
-                "Refusing to run destructive tests against database '{$database}'. " .
+                "Refusing to run destructive tests against database '{$database}'. ".
                 'Configure a dedicated test database whose name contains the word test.'
             );
         }

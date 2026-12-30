@@ -19,7 +19,7 @@ test('equipment quantity fields require the explicit tracking checkbox', () => {
     const inventoryField = { hidden: false };
     const quantityField = { hidden: false };
     const elements = {
-        'resource-type': type,
+        'resource-type': type, 'responsible-user-field': {}, 'responsible-user': {},
         'equipment-inventory-field': inventoryField,
         quantity_enabled: enabled,
         'equipment-inventory-quantity-field': quantityField,

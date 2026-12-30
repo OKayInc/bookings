@@ -55,7 +55,7 @@ php artisan test
 
 This is deliberate because Laravel's `RefreshDatabase` trait is destructive to the configured test schema.
 
-The test suite still uses in-memory/isolated substitutes for cache, sessions, mail and queues (`array`/`sync`) because those components do not need persistent infrastructure for these feature tests. Production remains configured for Memcached.
+The test suite still uses in-memory/isolated substitutes for cache, sessions, mail and queues (`array`/`sync`) because those components do not need persistent infrastructure for these feature tests. Production uses the configured cache stores; the example uses Memcached for the general cache and Redis for sessions and several specialized caches.
 
 ## Test encryption key
 
@@ -73,3 +73,32 @@ If you maintain a local `.env.testing`, it may use the same test-only key. After
 php artisan optimize:clear
 ```
 
+
+## Complete release checks
+
+Use PHP 8.4.1+ with GD/WebP, `pcntl`, `posix`, and `redis`, plus Node.js 22+.
+From an isolated checkout with development dependencies installed:
+
+```bash
+composer validate --strict
+composer install --prefer-dist --no-interaction
+composer audit --locked
+node --test tests/JavaScript/*.test.cjs
+RUN_REDIS_TESTS=1 php artisan test --compact --fail-on-warning --fail-on-risky
+php artisan view:cache
+php artisan view:clear
+```
+
+`RUN_REDIS_TESTS=1` enables the real Redis dispatch/coalescing/rollback test; point
+`REDIS_HOST`, `REDIS_PORT`, and Redis database settings at a dedicated disposable
+instance, never production. Provider HTTP calls in this test remain mocked.
+The concurrency tests use separate PHP processes and actual MariaDB transactions.
+GD/WebP is required by the gallery fixtures even if production uses ImageMagick.
+
+`.github/workflows/stabilization.yml` runs these checks on pull requests and `main`,
+with MariaDB 10.11 and Redis service containers. A passing automated run does not
+replace provider sandbox tests, delivered-email checks, or production backup restoration.
+
+The database guard runs immediately after application bootstrap, before Laravel's
+`RefreshDatabase` trait can run migrations. Keep `TEST_DB_*` credentials restricted
+to disposable test databases; the name check is an additional safeguard.

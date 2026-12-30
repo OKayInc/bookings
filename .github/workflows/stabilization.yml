@@ -1,0 +1,72 @@
+name: Stabilization
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stabilization-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  javascript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/JavaScript/*.test.cjs
+
+  php:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: testing-root
+          MARIADB_DATABASE: appointment_testing
+          MARIADB_USER: appointment
+          MARIADB_PASSWORD: testing
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+    env:
+      APP_ENV: testing
+      TEST_DB_HOST: 127.0.0.1
+      TEST_DB_DATABASE: appointment_testing
+      TEST_DB_USERNAME: appointment
+      TEST_DB_PASSWORD: testing
+      REDIS_HOST: 127.0.0.1
+      RUN_REDIS_TESTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bcmath, curl, dom, fileinfo, gd, intl, mbstring, memcached, pcntl, pdo_mysql, posix, redis, xml, zip
+          coverage: none
+          tools: composer:v2
+      - run: composer validate --strict
+      - run: composer install --no-interaction --prefer-dist --optimize-autoloader
+      - run: composer audit --locked
+      - run: cp .env.testing.example .env.testing
+      - run: php artisan test --compact --fail-on-warning --fail-on-risky
+      - run: php artisan view:cache
+      - run: php artisan view:clear

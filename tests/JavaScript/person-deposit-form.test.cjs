@@ -9,7 +9,7 @@ for (const initial of ['person', 'equipment', 'room', 'vehicle', 'other']) {
         const type = { value: initial, addEventListener: (_, fn) => listeners.push(fn) };
         const field = {};
         const deposit = { value: '125.00' };
-        const elements = { 'resource-type': type, 'resource-deposit-field': field, default_deposit: deposit };
+        const elements = { 'resource-type': type, 'responsible-user-field': {}, 'responsible-user': {}, 'resource-deposit-field': field, default_deposit: deposit };
         const source = fs.readFileSync(path.join(__dirname, '../../resources/views/resources/partials/form.blade.php'), 'utf8');
         const script = [...source.matchAll(/<script>\s*([\s\S]*?)<\/script>/g)][0][1];
         vm.runInNewContext(script, { document: { getElementById: id => elements[id] ?? null } });
