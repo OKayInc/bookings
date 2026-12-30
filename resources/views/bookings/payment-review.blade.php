@@ -1,4 +1,4 @@
-@extends('layouts.public')
+@extends('layouts.app')
 @section('title', 'Review payment '.$booking->reference)
 @section('content')
 <?php
