@@ -113,13 +113,17 @@ class OfflineBookingPaymentController extends Controller
             'record_late' => ['sometimes', 'boolean'], 'confirm_received' => ['accepted'],
         ]);
         try {
-            $service->recordReceipt($booking, $money->parse($data['amount'], $booking->currency), $request->user()->person,
+            $payment = $service->recordReceipt($booking, $money->parse($data['amount'], $booking->currency), $request->user()->person,
                 $data['idempotency_key'], $data['reference'] ?? null, $data['source_action_uuid'] ?? null, $request->boolean('record_late'));
         } catch (QueryException $exception) {
             report($exception);
             return back()->with('error', 'The receipt could not be saved. It may already have been recorded; refresh before retrying.');
         } catch (RuntimeException|\InvalidArgumentException $exception) { return back()->with('error', $exception->getMessage()); }
-        return back()->with('success', 'Received payment recorded. Any existing blacklist remains unchanged.');
+        $message = 'Received payment recorded.';
+        if ($payment->tip_amount_minor > 0) {
+            $message .= ' Includes a tip of '.$money->format($payment->tip_amount_minor, $booking->currency).'.';
+        }
+        return back()->with('success', $message.' Any existing blacklist remains unchanged.');
     }
 
     public function refund(Request $request, Booking $booking, OfflineBookingPaymentService $service): RedirectResponse

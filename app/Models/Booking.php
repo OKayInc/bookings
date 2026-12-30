@@ -27,7 +27,7 @@ class Booking extends Model
         'deposit_minor', 'deposit_override_minor', 'deposit_original_snapshot',
         'payment_collection_mode', 'initial_payment_due_minor', 'balance_due_at_utc',
         'client_refund_percentage_bps', 'staff_refund_percentage_bps', 'payment_exempt',
-        'payment_rule_id', 'payment_status', 'paid_minor', 'refunded_minor', 'deposit_refunded_minor', 'first_name',
+        'payment_rule_id', 'payment_status', 'tip_paid_minor', 'tip_refunded_minor', 'paid_minor', 'refunded_minor', 'deposit_refunded_minor', 'first_name',
         'last_name', 'email', 'email_normalized', 'phone', 'email_verified_at',
         'email_verification_token_hash', 'email_verification_expires_at_utc',
         'manage_token_hash', 'expires_at_utc',
@@ -66,6 +66,8 @@ class Booking extends Model
             'payment_exempt' => 'boolean',
             'payment_status' => BookingPaymentStatus::class,
             'paid_minor' => 'integer',
+            'tip_paid_minor' => 'integer',
+            'tip_refunded_minor' => 'integer',
             'refunded_minor' => 'integer',
             'deposit_refunded_minor' => 'integer',
             'email_verified_at' => 'immutable_datetime',
@@ -238,6 +240,17 @@ class Booking extends Model
         return $this->hasOne(BookingOutcome::class);
     }
 
+    public function netTipMinor(): int
+    {
+        return max(0, (int) $this->tip_paid_minor - (int) $this->tip_refunded_minor);
+    }
+
+    public function netReceivedMinor(): int
+    {
+        return $this->netPaidMinor() + $this->netTipMinor();
+    }
+
+    /** Appointment payments only; tips never settle appointment charges. */
     public function netPaidMinor(): int
     {
         return max(0, (int) $this->paid_minor - (int) $this->refunded_minor);

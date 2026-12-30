@@ -153,9 +153,8 @@ class OfflineBookingPaymentService
                     return $existing;
                 }
             }
-            if ($amountMinor > $locked->outstandingMinor()) {
-                throw new RuntimeException('The amount exceeds the current outstanding balance. Refresh the page before recording this receipt.');
-            }
+            $appointmentAmount = min($amountMinor, $locked->outstandingMinor());
+            $tipAmount = $amountMinor - $appointmentAmount;
             $externalId = $reference !== null ? 'reference:'.$this->referenceHash($reference) : 'receipt:'.$idempotencyKey;
             // The database also has a unique (organization, provider, external_id) index.
             if (PaymentTransaction::query()->where('organization_id', $locked->organization_id)
@@ -168,7 +167,8 @@ class OfflineBookingPaymentService
                 'provider' => PaymentProvider::Offline->value,
                 'purpose' => $locked->initialOutstandingMinor() > 0 ? PaymentPurpose::Initial->value : PaymentPurpose::Balance->value,
                 'status' => PaymentTransactionStatus::Succeeded->value, 'amount_minor' => $amountMinor,
-                'deposit_amount_minor' => min($amountMinor, max(0, (int) $locked->deposit_minor - $capturedDeposit)),
+                'tip_amount_minor' => $tipAmount,
+                'deposit_amount_minor' => min($appointmentAmount, max(0, (int) $locked->deposit_minor - $capturedDeposit)),
                 'currency' => $locked->currency, 'idempotency_key' => $idempotencyKey,
                 'return_token_hash' => random_bytes(32), 'provider_external_id' => $externalId,
                 'provider_capture_id' => 'manual:'.$idempotencyKey, 'completed_at_utc' => now('UTC'),
@@ -179,7 +179,8 @@ class OfflineBookingPaymentService
                 $source->update(['payment_transaction_id' => $payment->getKey()]);
             }
             $this->audit($locked, 'payment_recorded', $actor, $idempotencyKey,
-                ['amount_minor' => $amountMinor, 'currency' => $locked->currency, 'late_payment' => $terminal], $payment, $reference);
+                ['amount_minor' => $amountMinor, 'appointment_amount_minor' => $appointmentAmount,
+                    'tip_amount_minor' => $tipAmount, 'currency' => $locked->currency, 'late_payment' => $terminal], $payment, $reference);
             $locked = $this->state->refresh($locked);
             // A verified partial payment clears the reminder. Any unpaid retainer remains due.
             if (! $terminal && $locked->status === BookingStatus::PendingPayment) {
@@ -224,7 +225,8 @@ class OfflineBookingPaymentService
                 'failure_message' => null, 'completed_at_utc' => now('UTC'),
             ]);
             $this->audit($locked, 'refund_recorded', $actor, $idempotencyKey,
-                ['refund_uuid' => $refund->uuid, 'amount_minor' => (int) $refund->amount_minor, 'currency' => $refund->currency], null, $reference);
+                ['refund_uuid' => $refund->uuid, 'amount_minor' => (int) $refund->amount_minor,
+                    'tip_amount_minor' => (int) $refund->tip_amount_minor, 'currency' => $refund->currency], null, $reference);
             $this->state->refresh($locked);
         }, 3);
     }

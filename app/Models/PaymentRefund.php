@@ -15,7 +15,7 @@ class PaymentRefund extends Model
 
     protected $fillable = [
         'organization_id', 'booking_id', 'coupon_id', 'payment_transaction_id', 'requested_by_person_id',
-        'provider', 'status', 'refund_type', 'amount_minor', 'currency', 'idempotency_key', 'provider_refund_id',
+        'provider', 'status', 'refund_type', 'amount_minor', 'tip_amount_minor', 'currency', 'idempotency_key', 'provider_refund_id',
         'reason', 'failure_message', 'provider_payload', 'completed_at_utc',
     ];
 
@@ -41,6 +41,7 @@ class PaymentRefund extends Model
             'status' => PaymentRefundStatus::class,
             'refund_type' => PaymentRefundType::class,
             'amount_minor' => 'integer',
+            'tip_amount_minor' => 'integer',
             'provider_payload' => 'array',
             'completed_at_utc' => 'immutable_datetime',
         ];

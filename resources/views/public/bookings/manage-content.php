@@ -59,6 +59,7 @@ $mayPay = $activeBooking && $paymentAmount > 0
 ?>
 <div class="card">
     <h2>Payments</h2>
+    <p>Applied to appointment: <?= e($money->format($netPaid, $booking->currency)) ?> · Tips: <?= e($money->format($booking->netTipMinor(), $booking->currency)) ?> · Total received: <?= e($money->format($booking->netReceivedMinor(), $booking->currency)) ?></p>
     <?php if ($booking->payment_exempt): ?>
         <div class="alert alert-info">Online prepayment for the appointment price was waived by an organization allowlist rule.<?php if ($booking->initialOutstandingMinor() > 0): ?> The refundable resource deposit must still be paid.<?php else: ?> Once the booking prerequisites are complete, you may still pay the outstanding appointment balance here.<?php endif; ?></div>
     <?php elseif ($outstanding === 0): ?>
@@ -98,12 +99,12 @@ $mayPay = $activeBooking && $paymentAmount > 0
 
     <?php if ($booking->payments->isNotEmpty()): ?>
         <div class="table-responsive mt-3"><table class="table table-sm align-middle"><thead><tr><th>Created</th><th>Provider</th><th>Purpose</th><th>Amount</th><th>Status</th></tr></thead><tbody>
-        <?php foreach ($booking->payments as $payment): ?><tr><td><?= e($payment->created_at->setTimezone($organization->timezone)->format('Y-m-d H:i')) ?></td><td><?= e($payment->provider->label()) ?></td><td><?= e($payment->purpose->label()) ?></td><td><?= e($money->format($payment->amount_minor, $payment->currency)) ?></td><td><?= e(ucfirst(str_replace('_', ' ', $payment->status->value))) ?></td></tr><?php endforeach; ?>
+        <?php foreach ($booking->payments as $payment): ?><tr><td><?= e($payment->created_at->setTimezone($organization->timezone)->format('Y-m-d H:i')) ?></td><td><?= e($payment->provider->label()) ?></td><td><?= e($payment->purpose->label()) ?></td><td><?= e($money->format($payment->amount_minor, $payment->currency)) ?><?php if ($payment->tip_amount_minor > 0): ?><div class="small"><strong>Includes tip: <?= e($money->format($payment->tip_amount_minor, $payment->currency)) ?></strong></div><?php endif; ?></td><td><?= e(ucfirst(str_replace('_', ' ', $payment->status->value))) ?></td></tr><?php endforeach; ?>
         </tbody></table></div>
     <?php endif; ?>
     <?php if ($booking->refunds->isNotEmpty()): ?>
         <h3 class="h5 mt-3">Refunds</h3><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Created</th><th>Type</th><th>Amount</th><th>Status</th><th>Reason</th></tr></thead><tbody>
-        <?php foreach ($booking->refunds as $refund): ?><tr><td><?= e($refund->created_at->setTimezone($organization->timezone)->format('Y-m-d H:i')) ?></td><td><?= e($refund->refund_type->label()) ?></td><td><?= e($money->format($refund->amount_minor, $refund->currency)) ?></td><td><?= e(ucfirst($refund->status->value)) ?></td><td><?= e($refund->reason) ?></td></tr><?php endforeach; ?>
+        <?php foreach ($booking->refunds as $refund): ?><tr><td><?= e($refund->created_at->setTimezone($organization->timezone)->format('Y-m-d H:i')) ?></td><td><?= e($refund->refund_type->label()) ?></td><td><?= e($money->format($refund->amount_minor, $refund->currency)) ?><?php if ($refund->tip_amount_minor > 0): ?><div class="small"><strong>Includes tip refund: <?= e($money->format($refund->tip_amount_minor, $refund->currency)) ?></strong></div><?php endif; ?></td><td><?= e(ucfirst($refund->status->value)) ?></td><td><?= e($refund->reason) ?></td></tr><?php endforeach; ?>
         </tbody></table></div>
     <?php endif; ?>
 </div>

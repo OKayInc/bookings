@@ -136,12 +136,18 @@ class PaymentStateService
 
     private function refreshTotals(Booking $booking): void
     {
-        $paid = (int) $booking->payments()
+        $receipts = $booking->payments()
             ->where('status', PaymentTransactionStatus::Succeeded->value)
-            ->sum('amount_minor');
-        $refunded = (int) $booking->refunds()
+            ->reorder()
+            ->selectRaw('COALESCE(SUM(amount_minor), 0) AS gross, COALESCE(SUM(tip_amount_minor), 0) AS tips')
+            ->first();
+        $returns = $booking->refunds()
             ->where('status', PaymentRefundStatus::Succeeded->value)
-            ->sum('amount_minor');
+            ->reorder()
+            ->selectRaw('COALESCE(SUM(amount_minor), 0) AS gross, COALESCE(SUM(tip_amount_minor), 0) AS tips')
+            ->first();
+        $paid = (int) $receipts->gross - (int) $receipts->tips;
+        $refunded = (int) $returns->gross - (int) $returns->tips;
         $depositRefunded = (int) $booking->refunds()
             ->where('status', PaymentRefundStatus::Succeeded->value)
             ->where('refund_type', PaymentRefundType::Deposit->value)
@@ -159,6 +165,8 @@ class PaymentStateService
 
         $booking->update([
             'paid_minor' => $paid,
+            'tip_paid_minor' => (int) $receipts->tips,
+            'tip_refunded_minor' => min((int) $receipts->tips, (int) $returns->tips),
             'refunded_minor' => min($paid, $refunded),
             'deposit_refunded_minor' => min((int) $booking->deposit_minor, $depositRefunded),
             'payment_status' => $status->value,

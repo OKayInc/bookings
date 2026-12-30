@@ -353,6 +353,169 @@ class OfflineBookingPaymentsTest extends TestCase
         $this->assertSame(1000, $booking->fresh()->netPaidMinor());
     }
 
+    public function test_excess_receipt_is_a_tip_and_retries_preserve_the_original_split(): void
+    {
+        $context = $this->context();
+        $booking = $this->booking($context);
+        $this->service()->recordReceipt($booking, 2000, $context[0]->person, $this->key());
+        $key = $this->key();
+        $receipt = $this->service()->recordReceipt($booking, 4000, $context[0]->person, $key);
+        $retry = $this->service()->recordReceipt($booking, 4000, $context[0]->person, $key);
+        $this->assertTrue($receipt->is($retry));
+        $this->assertSame(4000, $receipt->amount_minor);
+        $this->assertSame(1000, $receipt->tip_amount_minor);
+        $fresh = $booking->fresh();
+        $this->assertSame(5000, $fresh->price_minor);
+        $this->assertSame(5000, $fresh->netPaidMinor());
+        $this->assertSame(1000, $fresh->netTipMinor());
+        $this->assertSame(6000, $fresh->netReceivedMinor());
+        $this->assertSame(0, $fresh->outstandingMinor());
+        $this->assertSame('paid', $fresh->payment_status->value);
+        $this->assertSame(2, $booking->payments()->count());
+        $action = $booking->paymentActions()->where('idempotency_key', $key)->firstOrFail();
+        $this->assertSame(3000, $action->metadata['appointment_amount_minor']);
+        $this->assertSame(1000, $action->metadata['tip_amount_minor']);
+        $this->actingAs($context[0])->get(route('booking-payment-review.show', $booking))
+            ->assertOk()->assertSee('CAD 60.00')->assertSee('CAD 10.00')->assertSee('Record a tip');
+        $this->get(route('public.bookings.manage', [$booking, 'test-manage-token']))
+            ->assertOk()->assertSee('Includes tip: CAD 10.00');
+        $this->get(route('bookings.show', $booking))->assertOk()->assertSee('Includes tip: CAD 10.00');
+    }
+
+    public function test_receipt_above_retainer_but_below_full_price_is_not_a_tip(): void
+    {
+        $context = $this->context();
+        $booking = $this->booking($context);
+        $payment = $this->service()->recordReceipt($booking, 3000, $context[0]->person, $this->key());
+        $this->assertSame(0, $payment->tip_amount_minor);
+        $this->assertSame(2000, $booking->fresh()->outstandingMinor());
+        $exact = $this->service()->recordReceipt($booking, 2000, $context[0]->person, $this->key());
+        $this->assertSame(0, $exact->tip_amount_minor);
+    }
+
+    public function test_paid_booking_accepts_an_additional_tip_through_staff_receipt_route(): void
+    {
+        $context = $this->context();
+        $booking = $this->booking($context);
+        $this->service()->recordReceipt($booking, 5000, $context[0]->person, $this->key());
+        $this->actingAs($context[0])->post(route('booking-payment-review.receipts', $booking), [
+            'amount' => '10.01', 'confirm_received' => '1', 'idempotency_key' => $this->key(),
+            'tip_amount_minor' => 999999, // Client-supplied tip calculations are never trusted.
+        ])->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('success', fn ($message) => str_contains($message, 'CAD 10.01'));
+        $this->assertSame(5000, $booking->fresh()->netPaidMinor());
+        $this->assertSame(1001, $booking->fresh()->netTipMinor());
+    }
+
+    public function test_tip_receipt_reference_cannot_be_recorded_twice(): void
+    {
+        $context = $this->context();
+        $booking = $this->service()->select($this->booking($context));
+        $source = $this->service()->submitReference($booking, 'TIP-TRANSFER', $this->key());
+        $first = $this->service()->recordReceipt($booking, 6000, $context[0]->person, $this->key(), null, $source->uuid);
+        $retry = $this->service()->recordReceipt($booking, 6000, $context[0]->person, $this->key(), null, $source->uuid);
+        $this->assertTrue($first->is($retry));
+        $this->assertSame(1, $booking->payments()->count());
+        $this->assertSame(1000, $booking->fresh()->netTipMinor());
+    }
+
+    public function test_tip_refund_does_not_reopen_appointment_balance(): void
+    {
+        $context = $this->context();
+        $booking = $this->booking($context);
+        $this->service()->recordReceipt($booking, 6000, $context[0]->person, $this->key());
+        $refunds = app(PaymentRefundService::class)->refundAmount($booking, 1000, 'Return tip');
+        $this->assertSame(1000, (int) $refunds->sum('tip_amount_minor'));
+        $this->assertSame(1000, $booking->fresh()->netTipMinor()); // Pending refund is not money returned.
+        foreach ($refunds as $refund) {
+            $this->service()->recordRefund($booking, $refund->uuid, $context[0]->person, $this->key(), null);
+        }
+        $this->assertSame(0, $booking->fresh()->netTipMinor());
+        $this->assertSame(5000, $booking->fresh()->netPaidMinor());
+        $this->assertSame(0, $booking->fresh()->outstandingMinor());
+        $this->assertSame('paid', $booking->fresh()->payment_status->value);
+        $refunds = app(PaymentRefundService::class)->refundAmount($booking, 500, 'Price adjustment');
+        foreach ($refunds as $refund) {
+            $this->assertSame(0, $refund->tip_amount_minor);
+            $this->service()->recordRefund($booking, $refund->uuid, $context[0]->person, $this->key(), null);
+        }
+        $this->assertSame(500, $booking->fresh()->outstandingMinor());
+    }
+
+    public function test_multiple_tip_receipts_are_refunded_before_appointment_funds(): void
+    {
+        $context = $this->context();
+        $booking = $this->booking($context);
+        $this->service()->recordReceipt($booking, 6000, $context[0]->person, $this->key());
+        $this->service()->recordReceipt($booking, 500, $context[0]->person, $this->key());
+        $refunds = app(PaymentRefundService::class)->refundAmount($booking, 1700, 'Return tips and part of price');
+        $this->assertSame(1700, (int) $refunds->sum('amount_minor'));
+        $this->assertSame(1500, (int) $refunds->sum('tip_amount_minor'));
+        foreach ($refunds as $refund) {
+            $this->service()->recordRefund($booking, $refund->uuid, $context[0]->person, $this->key(), null);
+        }
+        $this->assertSame(200, $booking->fresh()->outstandingMinor());
+        $this->assertSame(0, $booking->fresh()->netTipMinor());
+    }
+
+    public function test_tips_do_not_trigger_automatic_excess_refunds(): void
+    {
+        $context = $this->context();
+        $booking = $this->booking($context);
+        $receipt = $this->service()->recordReceipt($booking, 6000, $context[0]->person, $this->key());
+        $this->assertCount(0, app(PaymentRefundService::class)->refundOverpayment($receipt));
+        $this->assertSame(0, $booking->refunds()->count());
+    }
+
+    public function test_cancellation_returns_tips_without_applying_service_refund_percentage_to_them(): void
+    {
+        $context = $this->context();
+        $booking = $this->booking($context);
+        $this->service()->recordReceipt($booking, 6000, $context[0]->person, $this->key());
+        $booking->update(['status' => 'cancelled', 'cancellation_origin' => 'client', 'client_refund_percentage_bps' => 5000]);
+        $refunds = app(PaymentRefundService::class)->refundForCancellation($booking);
+        $this->assertSame(3500, (int) $refunds->sum('amount_minor'));
+        $this->assertSame(1000, (int) $refunds->sum('tip_amount_minor'));
+        $this->assertCount(0, app(PaymentRefundService::class)->refundForCancellation($booking));
+        foreach ($refunds as $refund) {
+            $this->service()->recordRefund($booking, $refund->uuid, $context[0]->person, $this->key(), null);
+        }
+        $this->assertSame(2500, $booking->fresh()->netPaidMinor());
+        $this->assertSame(0, $booking->fresh()->netTipMinor());
+    }
+
+    public function test_refundable_deposit_and_tip_remain_separate(): void
+    {
+        $context = $this->context();
+        $booking = $this->booking($context);
+        $booking->update(['price_minor' => 7000, 'deposit_minor' => 2000]);
+        $payment = $this->service()->recordReceipt($booking, 8000, $context[0]->person, $this->key());
+        $this->assertSame(2000, $payment->deposit_amount_minor);
+        $this->assertSame(1000, $payment->tip_amount_minor);
+        $refunds = app(PaymentRefundService::class)->refundDeposit($booking, 2000, 'Return deposit');
+        foreach ($refunds as $refund) {
+            $this->assertSame(0, $refund->tip_amount_minor);
+            $this->service()->recordRefund($booking, $refund->uuid, $context[0]->person, $this->key(), null);
+        }
+        $this->assertSame(0, $booking->fresh()->outstandingMinor());
+        $this->assertSame(1000, $booking->fresh()->netTipMinor());
+    }
+
+    public function test_receipts_remain_protected_and_require_positive_valid_currency_amounts(): void
+    {
+        $context = $this->context();
+        $booking = $this->booking($context);
+        $this->actingAs(User::factory()->create())->post(route('booking-payment-review.receipts', $booking), [
+            'amount' => '60.00', 'confirm_received' => '1', 'idempotency_key' => $this->key(),
+        ])->assertForbidden();
+        $this->actingAs($context[0]);
+        foreach (['0', '-1', '60.001', 'nonsense'] as $amount) {
+            $this->post(route('booking-payment-review.receipts', $booking), [
+                'amount' => $amount, 'confirm_received' => '1', 'idempotency_key' => $this->key(),
+            ])->assertRedirect();
+        }
+        $this->assertSame(0, $booking->payments()->count());
+    }
+
     private function service(): OfflineBookingPaymentService { return app(OfflineBookingPaymentService::class); }
     private function key(): string { return (string) Str::uuid(); }
 

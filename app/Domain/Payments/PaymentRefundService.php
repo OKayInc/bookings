@@ -58,6 +58,9 @@ class PaymentRefundService
             $grossPaid = (int) $locked->payments()
                 ->where('status', PaymentTransactionStatus::Succeeded->value)
                 ->sum('amount_minor');
+            $tipPaid = (int) $locked->payments()
+                ->where('status', PaymentTransactionStatus::Succeeded->value)->sum('tip_amount_minor');
+            $grossPaid -= $tipPaid;
             $initialPaid = (int) $locked->payments()
                 ->where('status', PaymentTransactionStatus::Succeeded->value)
                 ->where('purpose', PaymentPurpose::Initial->value)
@@ -84,7 +87,7 @@ class PaymentRefundService
             );
 
             $servicePaid = max(0, $grossPaid - $technicalExcess - $depositPaid);
-            $targetGeneralRefund = $technicalExcess + $this->percentage($servicePaid, $percentage);
+            $targetGeneralRefund = $tipPaid + $technicalExcess + $this->percentage($servicePaid, $percentage);
             $generalAllocated = (int) $locked->refunds()
                 ->whereIn('status', [PaymentRefundStatus::Pending->value, PaymentRefundStatus::Succeeded->value])
                 ->where('refund_type', '!=', PaymentRefundType::Deposit->value)
@@ -269,20 +272,20 @@ class PaymentRefundService
 
             $grossPaid = (int) $booking->payments()
                 ->where('status', PaymentTransactionStatus::Succeeded->value)
-                ->sum('amount_minor');
+                ->sum(DB::raw('amount_minor - tip_amount_minor'));
             $allocated = (int) $booking->refunds()
                 ->whereIn('status', [PaymentRefundStatus::Pending->value, PaymentRefundStatus::Succeeded->value])
-                ->sum('amount_minor');
+                ->sum(DB::raw('amount_minor - tip_amount_minor'));
             $totalExcess = max(0, $grossPaid - $allocated - (int) $booking->price_minor);
             $initialPaid = (int) $booking->payments()
                 ->where('status', PaymentTransactionStatus::Succeeded->value)
                 ->where('purpose', PaymentPurpose::Initial->value)
                 ->where('provider', '!=', PaymentProvider::Offline->value)
-                ->sum('amount_minor');
+                ->sum(DB::raw('amount_minor - tip_amount_minor'));
             $initialAllocated = (int) $booking->refunds()
                 ->whereIn('status', [PaymentRefundStatus::Pending->value, PaymentRefundStatus::Succeeded->value])
                 ->whereHas('transaction', fn ($query) => $query->where('purpose', PaymentPurpose::Initial->value))
-                ->sum('amount_minor');
+                ->sum(DB::raw('amount_minor - tip_amount_minor'));
             $duplicateInitial = $lockedTransaction->purpose === PaymentPurpose::Initial
                 ? max(0, $initialPaid - $initialAllocated - (int) $booking->initial_payment_due_minor)
                 : 0;
@@ -293,8 +296,8 @@ class PaymentRefundService
 
             $transactionAllocated = (int) $lockedTransaction->refunds()
                 ->whereIn('status', [PaymentRefundStatus::Pending->value, PaymentRefundStatus::Succeeded->value])
-                ->sum('amount_minor');
-            $amount = min($excess, max(0, (int) $lockedTransaction->amount_minor - $transactionAllocated));
+                ->sum(DB::raw('amount_minor - tip_amount_minor'));
+            $amount = min($excess, max(0, (int) $lockedTransaction->amount_minor - (int) $lockedTransaction->tip_amount_minor - $transactionAllocated));
             if ($amount === 0) {
                 return collect();
             }
@@ -304,6 +307,7 @@ class PaymentRefundService
                 $lockedTransaction,
                 $amount,
                 'Automatic refund: duplicate or excess payment capture.',
+                includeTips: false,
             )]);
         }, 3);
 
@@ -419,6 +423,18 @@ class PaymentRefundService
 
         $created = collect();
         $remaining = $amountMinor;
+        // Return gratuities across all receipts before reducing appointment payments.
+        foreach ($transactions as $transaction) {
+            $tipAllocated = (int) $transaction->refunds
+                ->whereIn('status', [PaymentRefundStatus::Pending, PaymentRefundStatus::Succeeded])
+                ->sum('tip_amount_minor');
+            $portion = min($remaining, max(0, (int) $transaction->tip_amount_minor - $tipAllocated));
+            if ($portion > 0) {
+                $created->push($this->createRefund($booking, $transaction, $portion, $reason, $requestedBy));
+                $remaining -= $portion;
+                $transaction->load('refunds');
+            }
+        }
         foreach ($transactions as $transaction) {
             if ($remaining <= 0) {
                 break;
@@ -548,7 +564,16 @@ class PaymentRefundService
         string $reason,
         ?Person $requestedBy = null,
         PaymentRefundType $type = PaymentRefundType::General,
+        bool $includeTips = true,
     ): PaymentRefund {
+        $tipAmount = 0;
+        if ($includeTips && $type === PaymentRefundType::General && (int) $transaction->tip_amount_minor > 0) {
+            $tipAllocated = (int) $transaction->refunds()
+                ->whereIn('status', [PaymentRefundStatus::Pending->value, PaymentRefundStatus::Succeeded->value])
+                ->sum('tip_amount_minor');
+            $tipAmount = min($amountMinor, max(0, (int) $transaction->tip_amount_minor - $tipAllocated));
+        }
+
         return PaymentRefund::create([
             'organization_id' => $booking->organization_id,
             'booking_id' => $booking->getKey(),
@@ -558,6 +583,7 @@ class PaymentRefundService
             'status' => PaymentRefundStatus::Pending->value,
             'refund_type' => $type->value,
             'amount_minor' => $amountMinor,
+            'tip_amount_minor' => $tipAmount,
             'currency' => $booking->currency,
             'idempotency_key' => (string) Str::uuid(),
             'reason' => $reason,
