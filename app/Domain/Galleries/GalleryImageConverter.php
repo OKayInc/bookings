@@ -134,7 +134,8 @@ class GalleryImageConverter
     private function resizeImagick(\Imagick $image, int $maximumWidth, int $maximumHeight): void
     {
         if ($image->getImageWidth() > $maximumWidth || $image->getImageHeight() > $maximumHeight) {
-            $image->thumbnailImage($maximumWidth, $maximumHeight, true, true);
+            // Fit within the bounds without padding the canvas to the full box.
+            $image->thumbnailImage($maximumWidth, $maximumHeight, true, false);
         }
     }
 

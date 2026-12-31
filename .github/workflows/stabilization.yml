@@ -60,7 +60,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: bcmath, curl, dom, fileinfo, gd, intl, mbstring, memcached, pcntl, pdo_mysql, posix, redis, xml, zip
+          extensions: bcmath, curl, dom, fileinfo, gd, imagick, intl, mbstring, memcached, pcntl, pdo_mysql, posix, redis, xml, zip
           coverage: none
           tools: composer:v2
       - run: composer validate --strict
