@@ -8,30 +8,27 @@
     "packages": [
         {
             "name": "azuyalabs/yasumi",
-            "version": "2.12.0",
+            "version": "2.13.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/azuyalabs/yasumi.git",
-                "reference": "24727701cd50b1177e39b3e20ed764fb0943bfb3"
+                "reference": "d2fa2136388e068b9501fb0a55ffcb11293af468"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/azuyalabs/yasumi/zipball/24727701cd50b1177e39b3e20ed764fb0943bfb3",
-                "reference": "24727701cd50b1177e39b3e20ed764fb0943bfb3",
+                "url": "https://api.github.com/repos/azuyalabs/yasumi/zipball/d2fa2136388e068b9501fb0a55ffcb11293af468",
+                "reference": "d2fa2136388e068b9501fb0a55ffcb11293af468",
                 "shasum": ""
             },
             "require": {
-                "ext-json": "*",
                 "php": ">=8.2"
             },
             "require-dev": {
                 "azuyalabs/php-cs-fixer-config": "^0.3",
-                "ext-intl": "*",
                 "mikey179/vfsstream": "^1.6",
-                "phpstan/phpstan": "^2.2",
-                "phpstan/phpstan-deprecation-rules": "^2.0",
+                "phpstan/phpstan": "^2.4",
                 "phpunit/phpunit": "^11.5",
-                "rector/rector": "^2.6"
+                "rector/rector": "^2.9"
             },
             "suggest": {
                 "ext-calendar": "For calculating the date of Easter"
@@ -78,7 +75,8 @@
                     "type": "other"
                 }
             ],
-            "time": "2026-09-30T14:35:38+00:00"
+            "time": "2026-12-14T14:16:02+00:00",
+            "published-time": "2026-12-14T14:39:27+00:00"
         },
         {
             "name": "brick/math",
@@ -666,16 +664,16 @@
         },
         {
             "name": "giggsey/libphonenumber-for-php-lite",
-            "version": "9.0.42",
+            "version": "9.0.46",
             "source": {
                 "type": "git",
                 "url": "https://github.com/giggsey/libphonenumber-for-php-lite.git",
-                "reference": "6b9f5e5e2ff347b566ee6ea558cd56f878a3ea2e"
+                "reference": "2d5ff4124ea36eb0e73bd92db03ba8cfa851a290"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/giggsey/libphonenumber-for-php-lite/zipball/6b9f5e5e2ff347b566ee6ea558cd56f878a3ea2e",
-                "reference": "6b9f5e5e2ff347b566ee6ea558cd56f878a3ea2e",
+                "url": "https://api.github.com/repos/giggsey/libphonenumber-for-php-lite/zipball/2d5ff4124ea36eb0e73bd92db03ba8cfa851a290",
+                "reference": "2d5ff4124ea36eb0e73bd92db03ba8cfa851a290",
                 "shasum": ""
             },
             "require": {
@@ -740,7 +738,8 @@
                 "issues": "https://github.com/giggsey/libphonenumber-for-php-lite/issues",
                 "source": "https://github.com/giggsey/libphonenumber-for-php-lite"
             },
-            "time": "2026-10-28T09:47:32+00:00"
+            "time": "2026-12-21T13:58:59+00:00",
+            "published-time": "2026-12-21T14:02:05+00:00"
         },
         {
             "name": "graham-campbell/result-type",
